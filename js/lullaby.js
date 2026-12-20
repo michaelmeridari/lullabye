@@ -14,7 +14,9 @@
 // All the numbers are starting values, to tune in testing.
 
 export const RULES = {
-  driftSpeed: 0.8, huntSpeed: 2.5, lockSpeed: 5.5,
+  driftSpeed: 0.8, huntSpeed: 2.5,
+  lockSpeed: 5.8,           // m/s at the top of a lurch; it averages about 4, the same as your sprint,
+                            // so running keeps you alive but never gets you away: cover and quiet do
   listenTime: 1.2,          // s it stands still, listening, before it hunts
   searchTime: 20,           // s it circles the spot before it gives up
   loseLockTime: 4,          // s without sensing its target before a lock breaks
@@ -135,7 +137,7 @@ export function stepLullaby(L, dt, players, noises, opts = {}) {
         L.lockId = null; go('hunt'); break;
       }
       if (tryGrab()) break;
-      const burst = 0.35 + 0.65 * Math.max(0, Math.sin(L.clock * 3));   // lurching
+      const burst = 0.55 + 0.45 * Math.max(0, Math.sin(L.clock * 3));   // lurching: 3.2 to 5.8 m/s
       moveTo(p.x, p.z, R.lockSpeed * burst);
       break;
     }

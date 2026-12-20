@@ -137,3 +137,17 @@ test('it walks round a tree in its way rather than getting stuck', () => {
   for (let t = 0; t < 8; t += 0.05) stepLullaby(L, 0.05, [], [], { ...opts, collide });
   assert.ok(L.z < -37, 'got past the tree, at z ' + L.z.toFixed(2));
 });
+
+test('a sprint in the open does not get you away once it is locked on', () => {
+  const L = createLullaby(0, -30);
+  const p = { id: 'a', x: 0, z: -36, moving: true, alive: true };
+  L.mode = 'lock'; L.lockId = 'a';
+  let maxD = 0;
+  for (let t = 0; t < 12; t += 0.05) {
+    p.x += 4.0 * 0.05;                     // sprinting across open ground, loud as it is
+    stepLullaby(L, 0.05, [p], [{ x: p.x, z: p.z, r: NOISE.sprint, by: 'a' }], { ...opts, bounds: { x0: -100, x1: 100, z0: -100, z1: -2 } });
+    if (L.mode === 'grab') break;
+    maxD = Math.max(maxD, Math.hypot(p.x - L.x, p.z - L.z));
+  }
+  assert.ok(maxD < 9, 'it kept up (furthest ' + maxD.toFixed(1) + ' m)');
+});
