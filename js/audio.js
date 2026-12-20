@@ -13,6 +13,7 @@ const BEAT = 0.62;
 const hz = (m) => 440 * Math.pow(2, (m - 69) / 12);
 
 export function createAudio() {
+  let out = null, vol = 1;
   let ac = null, songIn, songOut, pan, lp, sfx, sched, next = 0, idx = 0, menace = 0;
   const buf = {};
   const A = { on: false };
@@ -29,13 +30,14 @@ export function createAudio() {
   A.start = () => {
     if (ac) { ac.resume(); return; }
     ac = new (window.AudioContext || window.webkitAudioContext)();
+    out = ac.createGain(); out.gain.value = vol; out.connect(ac.destination);
     songIn = ac.createGain(); lp = ac.createBiquadFilter(); songOut = ac.createGain();
     const dl = ac.createDelay(), fb = ac.createGain();
     lp.type = 'lowpass'; lp.frequency.value = 1400; dl.delayTime.value = 0.37; fb.gain.value = 0.4; songOut.gain.value = 0;
     songIn.connect(lp); lp.connect(songOut); lp.connect(dl); dl.connect(fb); fb.connect(dl); dl.connect(songOut);
     pan = ac.createPanner(); pan.panningModel = 'HRTF'; pan.distanceModel = 'linear'; pan.rolloffFactor = 0;
-    songOut.connect(pan); pan.connect(ac.destination);
-    sfx = ac.createDynamicsCompressor(); sfx.threshold.value = -12; sfx.ratio.value = 12; sfx.connect(ac.destination);
+    songOut.connect(pan); pan.connect(out);
+    sfx = ac.createDynamicsCompressor(); sfx.threshold.value = -12; sfx.ratio.value = 12; sfx.connect(out);
     next = ac.currentTime + 0.2;
     sched = setInterval(() => {
       while (next < ac.currentTime + 0.6) {
@@ -47,8 +49,11 @@ export function createAudio() {
         next += d * BEAT; idx++;
       }
     }, 120);
-    for (const n of ['scream', 'bite', 'chew', 'tear', 'swallow']) for (let k = 1; k <= 4; k++) {
-      fetch(`sounds/ly-${n}-${k}.mp3`).then((r) => r.arrayBuffer()).then((b) => ac.decodeAudioData(b))
+    const names = ['ly-scream', 'ly-bite', 'ly-chew', 'ly-tear', 'ly-swallow', 'sh-moan', 'sh-alert', 'sh-groan', 'sh-die', 'sh-attack',
+      'hit-pipe', 'hit-heavy', 'swing', 'claw-hit', 'block-hit', 'step-dirt'];
+    for (const full of names) for (let k = 1; k <= 4; k++) {
+      const n = full.startsWith('ly-') ? full.slice(3) : full;
+      fetch(`sounds/${full}-${k}.mp3`).then((r) => r.arrayBuffer()).then((b) => ac.decodeAudioData(b))
         .then((a) => (buf[n] = buf[n] || []).push(a)).catch(() => {});
     }
     A.on = true;
@@ -101,6 +106,7 @@ export function createAudio() {
   // a footstep: a short filtered tap, louder when sprinting
   A.step = (loud) => {
     if (!ac) return;
+    if (A.play('step-dirt', 0.12 + loud * 0.5, null, 0.9 + loud * 0.2)) return;
     const t = ac.currentTime, n = ac.createBufferSource(), b = ac.createBuffer(1, ac.sampleRate * 0.08, ac.sampleRate), d = b.getChannelData(0);
     for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / d.length);
     n.buffer = b;
@@ -148,6 +154,23 @@ export function createAudio() {
       o.connect(f); f.connect(out); o.start(t); o.stop(t + 0.95);
     }
   };
+  // a recorded clip (ElevenLabs), from a place in the world if pos is given, else in your head.
+  // Returns false if the clip isn't there (yet), so the caller can fall back to A.fx.
+  A.play = (name, g = 1, pos = null, rate = 1) => {
+    if (!ac || g <= 0.01) return !!ac;
+    const takes = buf[name]; if (!takes || !takes.length) return false;
+    const s = ac.createBufferSource(), gn = ac.createGain();
+    s.buffer = takes[Math.floor(Math.random() * takes.length)]; s.playbackRate.value = rate * (0.94 + Math.random() * 0.12);
+    gn.gain.value = g; s.connect(gn);
+    if (pos) {
+      const p = ac.createPanner(); p.panningModel = 'HRTF'; p.distanceModel = 'inverse'; p.refDistance = 2; p.rolloffFactor = 1.2; p.maxDistance = 60;
+      if (p.positionX) { p.positionX.value = pos.x; p.positionY.value = pos.y ?? 1.5; p.positionZ.value = pos.z; } else p.setPosition(pos.x, pos.y ?? 1.5, pos.z);
+      gn.connect(p); p.connect(sfx);
+    } else gn.connect(sfx);
+    s.start();
+    return true;
+  };
+  A.volume = (v) => { vol = v; if (out) out.gain.value = v; };
   A.stop = () => clearInterval(sched);
   return A;
 }

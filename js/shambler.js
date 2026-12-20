@@ -1,5 +1,6 @@
-// The shambler: a reg. Big, slow, hits hard. You can kill it, but fighting it is loud, and the noise
-// carries to the Lullaby. The design doc: "dodge rather than block; loud to fight".
+// The shambler: a reg. Zombie-like, roams in packs, moans as it goes so you hear a pack coming.
+// One on its own is easy to put down; the danger is the pack, and the noise of the fight carrying
+// to the Lullaby. When one spots you it wails, and the rest of the pack comes.
 // Pure rules, no three.js, so they can be tested: node --test test/
 //
 //   const S = createShambler(x, z);
@@ -7,25 +8,31 @@
 //     players: [{ id, x, z, moving, crouch, alive }]
 //     noises:  [{ x, z, r, by }]
 //   events: [{ k: 'slam', x, z, face }]   it brings its arms down: whoever is in front of it, close, is hit
-//   hitShambler(S, dmg, heavy, by) → events: [{ k: 'groan', by }] (a loud noise), [{ k: 'die' }]
+//   hitShambler(S, dmg, heavy, by, fromX, fromZ) → [{ k: 'groan', by }] (a loud noise), [{ k: 'die' }]
+//   events from stepShambler also include { k: 'alert', target } when it first spots someone:
+//   alertPack(all, S, target) then sets the rest of its pack (and any close by) on them.
+//   stepPack(pack, dt, rand, bounds, roadX) moves a pack's roaming centre; members drift round it.
 //
 // Modes: idle (shuffles about near home), chase (after a player it senses), windup (arms up: the tell,
 // your cue to dodge), recover (after a slam: open to hits), stagger (a heavy hit broke its wind-up), dead.
 export const SH = {
-  hp: 120,
-  shuffle: 0.5, chaseSpeed: 1.35,   // m/s: slower than your walk (1.6), so walking away works, slowly
+  hp: 55,                           // three quick hits, or a heavy one and a quick one
+  shuffle: 0.45, chaseSpeed: 1.4,   // m/s: slower than your walk (1.6), so walking away works, slowly
   hear: 0.8,                        // it hears noises within this share of their radius
-  sight: 10, sightStill: 5,         // m: it sees you moving within 10, standing still within 5 (crouched: half)
+  sight: 18, sightStill: 8,         // m: it sees you moving within 18 (better than the Lullaby), standing still within 8 (crouched: half)
   forget: 8,                        // s without sensing anyone: it gives up and goes back to shuffling
-  reach: 2.0,                       // m: starts its wind-up when you are this close
-  windup: 0.9, recover: 1.3, stagger: 1.1,
-  slamRange: 2.5, slamArc: 1.1,     // m and radians either side: who the slam hits (checked by each player)
-  damage: 40, blocked: 0.5,         // a block only halves it: dodge rather than block
-  radius: 0.6,
+  reach: 1.6,                       // m: starts its wind-up when you are this close
+  windup: 0.75, recover: 0.9, stagger: 0.9,
+  slamRange: 2.1, slamArc: 0.9,     // m and radians either side: who the swipe hits (checked by each player)
+  damage: 20, blocked: 0.35,        // a block takes most of it now: one is easy, the pack is the danger
+  radius: 0.4,
+  knock: 0.35, knockHeavy: 0.9,     // m it is shoved back by a hit
+  alertRange: 18,                   // m: its wail reaches the rest of the pack and any others this close
+  packSpeed: 0.35,                  // m/s: how fast a pack's roaming centre wanders
   groan: 9,                         // m: the noise it makes when hit
 };
 
-export const createShambler = (x, z) => ({ x, z, home: { x, z }, face: Math.PI, hp: SH.hp, mode: 'idle', t: 0, clock: 0, target: null, seenAt: -99, speed: 0, wander: null });
+export const createShambler = (x, z, pack = 0) => ({ x, z, pack, home: { x, z }, face: Math.PI, hp: SH.hp, mode: 'idle', t: 0, clock: 0, target: null, seenAt: -99, speed: 0, wander: null });
 
 const d2 = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 
@@ -44,7 +51,10 @@ export function stepShambler(S, dt, players, noises, opts = {}) {
     const d = d2(S, p), range = (p.moving ? SH.sight : SH.sightStill) * (p.crouch ? 0.5 : 1);
     if (d <= range && d < bestD && canSee(S.x, S.z, p.x, p.z, p.crouch ? 0.8 : 1.4)) { seen = p; bestD = d; }
   }
-  if (seen) { S.target = { id: seen.id, x: seen.x, z: seen.z }; S.seenAt = S.clock; }
+  if (seen) {
+    if (S.mode === 'idle') ev.push({ k: 'alert', target: { id: seen.id, x: seen.x, z: seen.z } });
+    S.target = { id: seen.id, x: seen.x, z: seen.z }; S.seenAt = S.clock;
+  }
   else for (const n of noises) if (!isSafe(n.x, n.z) && d2(S, n) <= n.r * SH.hear && n.by !== 'sh') { S.target = { id: n.by, x: n.x, z: n.z }; S.seenAt = S.clock; }
 
   const moveTo = (tx, tz, speed) => {
@@ -73,7 +83,7 @@ export function stepShambler(S, dt, players, noises, opts = {}) {
       if (S.target && S.clock - S.seenAt < 0.1) { go('chase'); break; }
       if (!S.wander || moveTo(S.wander.x, S.wander.z, SH.shuffle) || (S.stuck || 0) > 2) {
         const a = Math.sin(S.clock * 12.9898 + S.home.x) * 43758.5453, r = (a - Math.floor(a));
-        S.wander = { x: S.home.x + Math.cos(r * 6.283) * 4, z: S.home.z + Math.sin(r * 6.283) * 4 }; S.stuck = 0;
+        S.wander = { x: S.home.x + Math.cos(r * 6.283) * 2.5, z: S.home.z + Math.sin(r * 6.283) * 2.5 }; S.stuck = 0;
       }
       break;
     }
@@ -99,12 +109,18 @@ export function stepShambler(S, dt, players, noises, opts = {}) {
 }
 
 // A hit lands. Heavy hits during its wind-up stagger it (and cancel the slam).
-export function hitShambler(S, dmg, heavy, by) {
+export function hitShambler(S, dmg, heavy, by, fromX, fromZ, collide) {
   if (S.mode === 'dead') return [];
   S.hp -= dmg;
+  if (fromX !== undefined) {                       // shoved back, away from the blow
+    const dx = S.x - fromX, dz = S.z - fromZ, d = Math.hypot(dx, dz) || 1, k = heavy ? SH.knockHeavy : SH.knock;
+    let nx = S.x + dx / d * k, nz = S.z + dz / d * k;
+    if (collide) [nx, nz] = collide(nx, nz, SH.radius);
+    S.x = nx; S.z = nz;
+  }
   S.target = S.target || { id: by, x: S.x, z: S.z }; S.seenAt = S.clock;
   if (S.hp <= 0) { S.hp = 0; S.mode = 'dead'; S.t = 0; S.speed = 0; return [{ k: 'groan', by }, { k: 'die' }]; }
-  if (heavy && (S.mode === 'windup' || S.mode === 'chase')) { S.mode = 'stagger'; S.t = 0; }
+  if (heavy || S.mode === 'windup') { S.mode = 'stagger'; S.t = 0; }       // any hit breaks its swing
   else if (S.mode === 'idle') { S.mode = 'chase'; S.t = 0; }
   return [{ k: 'groan', by }];
 }
@@ -115,4 +131,32 @@ export function inSlam(e, px, pz) {
   if (d > SH.slamRange) return false;
   let a = Math.atan2(px - e.x, pz - e.z) - e.face; a = Math.atan2(Math.sin(a), Math.cos(a));
   return Math.abs(a) <= SH.slamArc;
+}
+
+// One shambler's wail sets the rest of its pack, and any others close by, on the same target.
+export function alertPack(all, from, target) {
+  const woke = [];
+  for (const S of all) {
+    if (S === from || S.mode === 'dead' || S.mode !== 'idle') continue;
+    if (S.pack !== from.pack && Math.hypot(S.x - from.x, S.z - from.z) > SH.alertRange) continue;
+    S.target = { ...target }; S.seenAt = S.clock; S.mode = 'chase'; S.t = 0; woke.push(S);
+  }
+  return woke;
+}
+
+// A pack roams: its centre wanders the wild, and idle members shuffle about it.
+export const createPack = (x, z) => ({ x, z, goal: null });
+export function stepPack(P, members, dt, rand, B, roadX) {
+  if (!P.goal || Math.hypot(P.goal.x - P.x, P.goal.z - P.z) < 1) {
+    const z = B.z0 + 6 + rand() * (B.z1 - B.z0 - 14);
+    P.goal = { x: roadX(z) + (rand() - 0.5) * 24, z };
+  }
+  // the pack only moves on while its members are idle and keeping up
+  const idle = members.filter((S) => S.mode === 'idle');
+  if (idle.length < members.filter((S) => S.mode !== 'dead').length) return;
+  const lag = idle.some((S) => Math.hypot(S.x - P.x, S.z - P.z) > 5);
+  if (lag) return;
+  const dx = P.goal.x - P.x, dz = P.goal.z - P.z, d = Math.hypot(dx, dz) || 1, s = Math.min(d, SH.packSpeed * dt);
+  P.x += dx / d * s; P.z += dz / d * s;
+  members.forEach((S, i) => { const a = i * 2.4; S.home = { x: P.x + Math.cos(a) * 1.6, z: P.z + Math.sin(a) * 1.6 }; });
 }

@@ -1,64 +1,92 @@
-// The shambler's grey-box body: big, hunched, long heavy arms. Its arms going up is the tell.
-//   const m = createShamblerModel(scene);  m.update(dt, t, { x, z, face, mode, t: modeTime, speed, hitT })
+// The shambler's grey-box body: a zombie. Human-sized, thin, hunched, head lolling, arms reaching,
+// a limping lurch. Its arms drawing back is the tell; then a raking swipe.
+//   const m = createShamblerModel(scene, seed);
+//   m.update(dt, t, { x, z, face, mode, t: modeTime, speed, hitT, hitHeavy })
 import * as T from 'three';
 import { SH } from './shambler.js';
 
-export function createShamblerModel(scene) {
-  const skin = new T.MeshLambertMaterial({ color: 0x4d4840, flatShading: true });
-  const dark = new T.MeshLambertMaterial({ color: 0x2e2b27, flatShading: true });
+export function createShamblerModel(scene, seed = 1) {
+  let s = seed * 9301 + 49297; const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+  const tint = (base, v) => { const c = new T.Color(base); c.offsetHSL(0, 0, (rnd() - 0.5) * v); return c; };
+  const lam = (c) => new T.MeshLambertMaterial({ color: c, flatShading: true });
+  const skin = lam(tint(0x6d7062, 0.08)), shirt = lam(tint([0x4a4038, 0x3c4248, 0x50483a][seed % 3], 0.06)), trousers = lam(tint(0x2c2a28, 0.04)), wound = lam(0x3a1210);
+
   const g = new T.Group(); scene.add(g);
-  const hips = new T.Group(); hips.position.y = 0.95; g.add(hips);
+  const hips = new T.Group(); hips.position.y = 0.92; g.add(hips);
   const torso = new T.Group(); hips.add(torso);
-  const chest = new T.Mesh(new T.BoxGeometry(1.0, 1.0, 0.65), skin); chest.position.set(0, 0.55, 0.1); torso.add(chest);
-  const belly = new T.Mesh(new T.BoxGeometry(0.85, 0.5, 0.6), dark); belly.position.set(0, 0.05, 0.05); torso.add(belly);
-  const head = new T.Mesh(new T.BoxGeometry(0.38, 0.4, 0.4), skin); head.position.set(0, 1.12, 0.32); torso.add(head);
-  const eyes = new T.Mesh(new T.BoxGeometry(0.26, 0.05, 0.02), new T.MeshBasicMaterial({ color: 0x8a7a50 })); eyes.position.set(0, 1.15, 0.53); torso.add(eyes);
+  const chest = new T.Mesh(new T.BoxGeometry(0.46, 0.6, 0.26), shirt); chest.position.y = 0.32; torso.add(chest);
+  const rip = new T.Mesh(new T.BoxGeometry(0.16, 0.2, 0.02), wound); rip.position.set(0.08 - rnd() * 0.16, 0.25, 0.135); torso.add(rip);
+  const neck = new T.Group(); neck.position.y = 0.66; torso.add(neck);
+  const head = new T.Mesh(new T.BoxGeometry(0.22, 0.27, 0.24), skin); head.position.set(0, 0.14, 0.03); neck.add(head);
+  const jaw = new T.Mesh(new T.BoxGeometry(0.18, 0.06, 0.18), lam(0x3a2a26)); jaw.position.set(0, 0.0, 0.07); neck.add(jaw);
+  const eyeM = new T.MeshBasicMaterial({ color: 0x9a9a80 });
+  for (const x of [-0.05, 0.05]) { const e = new T.Mesh(new T.BoxGeometry(0.035, 0.025, 0.01), eyeM); e.position.set(x, 0.17, 0.155); neck.add(e); }
+
+  const limb = (w, h, mat) => { const m = new T.Mesh(new T.BoxGeometry(w, h, w), mat); m.position.y = -h / 2; return m; };
   const arm = (side) => {
-    const sh = new T.Group(); sh.position.set(side * 0.62, 0.9, 0.1); torso.add(sh);
-    const up = new T.Mesh(new T.BoxGeometry(0.28, 0.75, 0.28), skin); up.position.y = -0.37; sh.add(up);
-    const el = new T.Group(); el.position.y = -0.75; sh.add(el);
-    const fore = new T.Mesh(new T.BoxGeometry(0.32, 0.75, 0.32), skin); fore.position.y = -0.37; el.add(fore);
-    const fist = new T.Mesh(new T.BoxGeometry(0.4, 0.32, 0.4), dark); fist.position.y = -0.82; el.add(fist);
+    const sh = new T.Group(); sh.position.set(side * 0.29, 0.56, 0); torso.add(sh);
+    sh.add(limb(0.1, 0.32, shirt));
+    const el = new T.Group(); el.position.y = -0.32; sh.add(el);
+    el.add(limb(0.085, 0.3, skin));
+    const hand = new T.Mesh(new T.BoxGeometry(0.1, 0.14, 0.05), skin); hand.position.y = -0.36; el.add(hand);
     return { sh, el };
   };
   const L = arm(-1), R = arm(1);
-  const leg = (side) => { const l = new T.Group(); l.position.set(side * 0.28, 0.95, 0); g.add(l); const m = new T.Mesh(new T.BoxGeometry(0.34, 0.95, 0.34), dark); m.position.y = -0.47; l.add(m); return l; };
+  const leg = (side) => {
+    const hip = new T.Group(); hip.position.set(side * 0.12, 0, 0); hips.add(hip);
+    hip.add(limb(0.14, 0.46, trousers));
+    const kn = new T.Group(); kn.position.y = -0.46; hip.add(kn);
+    kn.add(limb(0.12, 0.44, trousers));
+    return { hip, kn };
+  };
   const legL = leg(-1), legR = leg(1);
+  const limp = 0.6 + rnd() * 0.5, lean0 = 0.22 + rnd() * 0.15, loll = (rnd() - 0.5) * 0.6, phase = rnd() * 6;
   const ease = (x) => (x < 0 ? 0 : x > 1 ? 1 : x * x * (3 - 2 * x));
 
-  let walk = 0, face = 0;
+  let walk = 0, face = 0, deadT = 0;
   return {
     group: g,
-    update(dt, t, s) {
-      g.visible = true;
-      g.position.set(s.x, 0, s.z);
-      let d = (s.face || 0) - face; d = Math.atan2(Math.sin(d), Math.cos(d)); face += d * Math.min(1, dt * 8);
+    update(dt, t, v) {
+      g.position.set(v.x, 0, v.z);
+      let d = (v.face || 0) - face; d = Math.atan2(Math.sin(d), Math.cos(d)); face += d * Math.min(1, dt * 6);
       g.rotation.y = face;
-      walk += dt * (s.speed || 0) * 3.2;
-      const sw = Math.sin(walk) * Math.min(1, (s.speed || 0) / 0.8);
-      legL.rotation.x = sw * 0.5; legR.rotation.x = -sw * 0.5;
-      let lean = 0.35, armUp = 0, elbow = -0.2, swing = sw * 0.3, tilt = Math.sin(t * 0.8) * 0.05;
-      if (s.mode === 'windup') {                       // the tell: both arms rise over its head
-        const k = ease(s.t / (SH.windup * 0.8));
-        armUp = -2.6 * k; elbow = -0.2 - 0.6 * k; lean = 0.35 - 0.45 * k; swing = 0; tilt = Math.sin(t * 30) * 0.02 * k;
-      } else if (s.mode === 'recover') {               // the slam, then slumped and open
-        const k = ease(s.t / 0.15);
-        armUp = -2.6 + 2.9 * k; elbow = -0.8 + 0.6 * k; lean = -0.1 + 0.75 * k; swing = 0;
-        if (s.t > 0.3) { lean = 0.65; armUp = 0.3; }
-      } else if (s.mode === 'stagger') {
-        lean = -0.35 + Math.min(1, s.t / SH.stagger) * 0.6; armUp = 0.5; swing = Math.sin(t * 9) * 0.2;
-      } else if (s.mode === 'dead') {
-        const k = ease(s.t / 0.9);
-        g.rotation.x = 0; hips.rotation.x = 0;
-        torso.rotation.x = 0.35 + k * 1.2; hips.position.y = 0.95 - k * 0.7; legL.rotation.x = legR.rotation.x = -k * 1.2;
-        L.sh.rotation.x = R.sh.rotation.x = -k * 1.4;
+      if (v.mode === 'dead') {                         // crumples: knees go, then it pitches forward
+        deadT += dt; const k = ease(deadT / 0.5), k2 = ease((deadT - 0.35) / 0.5);
+        hips.position.y = 0.92 - k * 0.5 - k2 * 0.3; legL.kn.rotation.x = legR.kn.rotation.x = k * 1.6; legL.hip.rotation.x = legR.hip.rotation.x = -k * 1.2;
+        torso.rotation.x = 0.4 + k2 * 1.1; neck.rotation.x = 0.6; L.sh.rotation.x = R.sh.rotation.x = -0.3 + k2 * 0.5; L.el.rotation.x = R.el.rotation.x = 0;
+        torso.rotation.z = 0;
         return;
       }
-      hips.position.y = 0.95 + Math.abs(sw) * 0.05;
-      torso.rotation.x = lean;
-      torso.rotation.z = tilt + (s.hitT > 0 ? Math.sin(s.hitT * 40) * 0.08 * s.hitT * 4 : 0);
-      L.sh.rotation.x = armUp + swing; R.sh.rotation.x = armUp - swing;
-      L.el.rotation.x = R.el.rotation.x = elbow;
+      deadT = 0;
+      const speed = v.speed || 0, moving = Math.min(1, speed / 0.4);
+      walk += dt * (1.2 + speed * 3.3);
+      const sw = Math.sin(walk);
+      // a lurching, uneven gait: one leg drags
+      legL.hip.rotation.x = sw * 0.45 * moving; legR.hip.rotation.x = -sw * 0.45 * limp * moving;
+      legL.kn.rotation.x = Math.max(0, -sw) * 0.6 * moving; legR.kn.rotation.x = Math.max(0, sw) * 0.3 * moving;
+      hips.position.y = 0.92 - Math.abs(Math.sin(walk)) * 0.04 * moving;
+      let lean = lean0 + moving * 0.12, armX = -1.25 - Math.sin(t * 1.3 + phase) * 0.1, armZ = 0.12, elbow = -0.2, sway = Math.sin(walk * 0.5) * 0.12 * moving + Math.sin(t * 0.7 + phase) * 0.04;
+      let headX = 0.35, headZ = loll + Math.sin(t * 0.9 + phase) * 0.12, jawOpen = 0.1 + Math.max(0, Math.sin(t * 2.3 + phase)) * 0.1;
+      if (v.mode === 'idle') { armX = -0.45 + Math.sin(t * 0.8 + phase) * 0.1; elbow = -0.35; headX = 0.6; }
+      if (v.mode === 'windup') {                       // the tell: rears back, both arms drawn up and back
+        const k = ease(v.t / (SH.windup * 0.75));
+        lean = lean0 - 0.45 * k; armX = -1.25 - 1.5 * k; armZ = 0.12 + 0.35 * k; elbow = -0.2 - 0.9 * k; headX = 0.35 - 0.5 * k; jawOpen = 0.1 + 0.25 * k;
+        sway = Math.sin(t * 34) * 0.03 * k;
+      } else if (v.mode === 'recover') {               // the swipe rakes down, then it hangs there, open
+        const k = ease(v.t / 0.12);
+        lean = lean0 - 0.45 + 0.95 * k; armX = -2.75 + 2.6 * k; armZ = 0.47 - 0.4 * k; elbow = -1.1 + 1.0 * k; headX = 0.6; jawOpen = 0.25;
+      } else if (v.mode === 'stagger') {               // knocked back
+        const k = 1 - Math.min(1, v.t / SH.stagger);
+        lean = lean0 - 0.5 * k; armX = -0.6 + 0.3 * k; armZ = 0.4 * k; headX = -0.4 * k; sway = Math.sin(t * 14) * 0.15 * k;
+      }
+      // a blow lands: the head and body snap back for a moment
+      const hk = v.hitT > 0 ? v.hitT / 0.25 : 0, hv = (v.hitHeavy ? 1.8 : 1) * hk;
+      torso.rotation.x = lean - hv * 0.45;
+      torso.rotation.z = sway + hv * 0.2 * Math.sin(phase * 7);
+      neck.rotation.x = headX - hv * 0.7; neck.rotation.z = headZ;
+      jaw.position.y = -jawOpen * 0.3; jaw.rotation.x = jawOpen;
+      L.sh.rotation.set(armX + Math.sin(t * 2 + phase) * 0.05, 0, armZ); R.sh.rotation.set(armX + Math.sin(t * 2.2 + phase + 1) * 0.05, 0, -armZ);
+      L.el.rotation.x = elbow; R.el.rotation.x = elbow - 0.1;
     },
   };
 }
