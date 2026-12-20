@@ -11,6 +11,7 @@ import { buildWorld } from './world.js';
 import { createNet } from './net.js';
 import { createLullaby, stepLullaby, NOISE, RULES, menace } from './lullaby.js';
 import { createAudio } from './audio.js';
+import { createLullabyModel } from './lullaby-model.js';
 
 // ---------- renderer: PS1, 240 lines, chunky pixels, heavy fog ----------
 const canvas = document.getElementById('view');
@@ -66,26 +67,19 @@ const makeNoise = (x, z, r, by = net.id, send = true) => {
   if (send) net.event('n', { x: +x.toFixed(2), z: +z.toFixed(2), r });
 };
 
-// ---------- the Lullaby (grey box: a black shroud, a head, eyes that wake up close) ----------
+// ---------- the Lullaby: the AI (host only) and the body everyone sees ----------
 const L = createLullaby(W.spots.gate.x, -30);
 let remoteMonster = null;
-const mon = new THREE.Group(); scene.add(mon);
-{
-  const black = new THREE.MeshLambertMaterial({ color: 0x0c0c0c });
-  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.6, 2.3, 7), black); body.position.y = 1.15; mon.add(body);
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.2, 7, 5), black); head.scale.y = 1.3; head.position.y = 2.55; mon.add(head);
-  const g = document.createElement('canvas'); g.width = g.height = 32;
-  const gx = g.getContext('2d'), gr = gx.createRadialGradient(16, 16, 0, 16, 16, 16);
-  gr.addColorStop(0, 'rgba(255,230,220,1)'); gr.addColorStop(0.3, 'rgba(255,40,30,.9)'); gr.addColorStop(1, 'rgba(255,0,0,0)');
-  gx.fillStyle = gr; gx.fillRect(0, 0, 32, 32);
-  const eyeTex = new THREE.CanvasTexture(g);
-  mon.userData.eyes = [[-0.07, 2.6, 0.16], [0.07, 2.6, 0.16], [-0.04, 2.7, 0.19], [0.05, 2.71, 0.19], [0, 2.77, 0.18]].map(([x, y, s]) => {
-    const e = new THREE.Sprite(new THREE.SpriteMaterial({ map: eyeTex, transparent: true, opacity: 0, depthWrite: false, fog: false, blending: THREE.AdditiveBlending }));
-    e.position.set(x, y, 0.2); e.scale.setScalar(s); mon.add(e); return e;
-  });
-  const halo = new THREE.Sprite(new THREE.SpriteMaterial({ color: 0xe2ebe4, transparent: true, opacity: 0.25, depthWrite: false }));
-  halo.position.y = 2.5; halo.scale.setScalar(2.6); mon.add(halo);
-  mon.userData.label = null;
+const M = createLullabyModel(scene);
+
+// who it turns towards: its victim, else whoever is nearest (me or another player)
+function lookTarget() {
+  const pos = new Map([[net.id, { x: me.x, z: me.z }]]);
+  for (const r of net.remotes.values()) { const d = net.sample(r); if (d) pos.set(r.id, { x: d.x, z: d.z }); }
+  if (M.attack && pos.has(M.attack.victim)) return pos.get(M.attack.victim);
+  let best = null, bd = Infinity;
+  for (const p of pos.values()) { const d = Math.hypot(p.x - monsterView.x, p.z - monsterView.z); if (d < bd) { bd = d; best = p; } }
+  return best;
 }
 
 // ---------- other players: grey capsules with names ----------
@@ -124,9 +118,13 @@ const caches = [];
 // ---------- events from the others (and the host's monster calls) ----------
 function onEvent(from, k, d) {
   if (k === 'n' && d) makeNoise(d.x, d.z, d.r, from, false);
-  else if (k === 'grab' && d) { if (d.id === net.id) grabbed(); }
-  else if (k === 'drop' && d) { if (d.id === net.id) dropped(); }
-  else if (k === 'eat' && d) { if (d.id === net.id) eaten(); }
+  else if (k === 'grab' && d) { M.grab(d.id); if (d.id === net.id) grabbed(); }
+  else if (k === 'drop' && d) { M.drop(); if (d.id === net.id) dropped(); }
+  else if (k === 'eat' && d) {
+    M.eat();
+    if (d.id === net.id) eaten();
+    else { const dd = Math.hypot(me.x - monsterView.x, me.z - monsterView.z); if (dd < 25) A.eaten(Math.max(0.15, 1 - dd / 25)); }
+  }
   else if (k === 'cache' && d) { const c = caches[d.i]; if (c) { c.taken = true; c.m.visible = false; } }
 }
 const monsterCall = (e) => { net.event(e.k, { id: e.id }); onEvent(net.id, e.k, { id: e.id }); };
@@ -222,7 +220,7 @@ $('enter').addEventListener('click', () => {
 
 // ---------- the loop ----------
 const clock = new THREE.Clock();
-const target = new THREE.Vector3();
+const target = new THREE.Vector3(), faceW = new THREE.Vector3();
 const ringMat = new THREE.MeshBasicMaterial({ color: 0xffd27a, transparent: true, opacity: 0.6, side: THREE.DoubleSide, depthWrite: false });
 const ringMeshes = [];
 let monsterView = { x: L.x, z: L.z, face: 0, mode: 'drift', victim: null };
@@ -277,25 +275,24 @@ function frame() {
     monsterView = { ...remoteMonster, x: monsterView.x + (remoteMonster.x - monsterView.x) * k, z: monsterView.z + (remoteMonster.z - monsterView.z) * k };
   }
   noises.length = 0;
-  mon.position.set(monsterView.x, 0, monsterView.z);
-  mon.rotation.y = monsterView.face || 0;
   const md = Math.hypot(me.x - monsterView.x, me.z - monsterView.z);
-  mon.children[0].rotation.x = monsterView.mode === 'lock' ? 0.25 : 0;
-  mon.position.y = monsterView.mode === 'lock' ? Math.abs(Math.sin(t * 6)) * 0.1 : Math.sin(t * 0.6) * 0.05;
-  for (const [i, e] of mon.userData.eyes.entries()) e.material.opacity = Math.max(0, Math.min(1, (7 - md) / 4.5)) * (0.75 + 0.25 * Math.sin(t * 13 + i));
+  M.update(dt, t, { ...monsterView, dist: md, look: lookTarget() });
+  if (M.attack && M.attack.t > 2.35 && !M.attack.screeched) { M.attack.screeched = true; if (md < 25) A.screech(Math.max(0.2, 1 - md / 25)); }
 
   // ---- held by it: lifted, dropped, eaten ----
-  let camY = me.crouch ? 1.05 : 1.55;
+  let camY = me.crouch ? 1.05 : 1.55, shake = 0;
   if (me.held) {
     me.heldT += dt;
-    if (me.held === 'lift') {
-      const k = Math.min(1, me.heldT / 0.8);
+    const a = M.attack || { lift: me.held === 'eaten' ? 1 : 0, bite: 1, lunge: 0 };
+    if (me.held === 'lift' || me.held === 'eaten') {
+      // held in front of it, on your own side of it, never pulled through its body
       const dx = me.x - monsterView.x, dz = me.z - monsterView.z, dl = Math.hypot(dx, dz) || 1;
-      me.x = monsterView.x + dx / dl * 1.3; me.z = monsterView.z + dz / dl * 1.3;
-      camY += k * 1.15 + Math.sin(t * 4.5) * 0.04 * k;
-      me.yaw = Math.atan2(dx, dz); me.pitch = 0.05;
+      const hold = 1.4 - a.bite * 0.3;
+      me.x += (monsterView.x + dx / dl * hold - me.x) * Math.min(1, dt * 6 * Math.max(0.2, a.lift));
+      me.z += (monsterView.z + dz / dl * hold - me.z) * Math.min(1, dt * 6 * Math.max(0.2, a.lift));
+      camY = 1.45 + a.lift * (1.2 + Math.sin(t * 4.5) * 0.05);
+      shake = a.lunge * 0.035 + a.bite * 0.02;
     } else if (me.held === 'fall') { camY += Math.max(0, 1.2 - me.heldT * 4); if (me.heldT > 0.6) me.held = null; }
-    else if (me.held === 'eaten') camY = 2.6;
   }
 
   // ---- other players ----
@@ -308,9 +305,9 @@ function frame() {
   net.sendState({ x: +me.x.toFixed(2), y: 0, z: +me.z.toFixed(2), yaw: +me.yaw.toFixed(3), mv: moving && gait !== 'crouch' ? 1 : 0, alive: me.alive && me.held !== 'eaten' });
 
   // ---- camera ----
-  camera.position.set(me.x, camY + (moving ? Math.sin(t * 9) * 0.03 : 0), me.z);
+  camera.position.set(me.x + (Math.random() - 0.5) * shake, camY + (moving ? Math.sin(t * 9) * 0.03 : 0) + (Math.random() - 0.5) * shake, me.z);
   target.set(me.x - Math.sin(me.yaw) * Math.cos(me.pitch), camY + Math.sin(me.pitch), me.z - Math.cos(me.yaw) * Math.cos(me.pitch));
-  if (me.held === 'lift' || me.held === 'eaten') target.set(monsterView.x, 2.6, monsterView.z);
+  if (me.held === 'lift' || me.held === 'eaten') { M.faceWorld(faceW); target.lerp(faceW, Math.min(1, me.heldT / 0.4)); }
   camera.lookAt(target);
 
   // ---- sound ----
@@ -333,3 +330,6 @@ function frame() {
   renderer.render(scene, camera);
 }
 frame();
+
+// for automated tests only: ?debug exposes the state
+if (new URLSearchParams(location.search).has('debug')) window.__ly = { me, L, M };

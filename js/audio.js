@@ -80,11 +80,22 @@ export function createAudio() {
     if (cut) { g.gain.setValueAtTime(gain, t + cut - 0.03); g.gain.linearRampToValueAtTime(0, t + cut); }
     s.connect(g); g.connect(sfx); s.start(t); if (cut) s.stop(t + cut + 0.05);
   };
-  A.eaten = () => {
+  // g: 1 for the victim, less for someone watching from further off
+  A.eaten = (g = 1) => {
     if (!ac) return;
     const t = ac.currentTime;
-    clip('scream', t + 0.05, 0.55, 0.62); clip('bite', t + 0.66, 1.3); clip('tear', t + 0.95, 1.6);
-    clip('chew', t + 1.15, 1.3, 1.2); clip('bite', t + 1.7, 0.9); clip('swallow', t + 2.1, 1.4);
+    clip('scream', t + 0.05, 0.55 * g, 0.62); clip('bite', t + 0.66, 1.3 * g); clip('tear', t + 0.95, 1.6 * g);
+    clip('chew', t + 1.15, 1.3 * g, 1.2); clip('bite', t + 1.7, 0.9 * g); clip('swallow', t + 2.1, 1.4 * g);
+  };
+  // the shriek as the maw opens: a falling band of noise and a dissonant swell of the song's voice
+  A.screech = (g = 1) => {
+    if (!ac) return;
+    const len = 1.1, b = ac.createBuffer(1, ac.sampleRate * len, ac.sampleRate), d = b.getChannelData(0);
+    for (let i = 0; i < d.length; i++) { const f = i / d.length; d[i] = (Math.random() * 2 - 1) * Math.pow(1 - f, 1.5); }
+    const src = ac.createBufferSource(), bp = ac.createBiquadFilter(), gn = ac.createGain(), t0 = ac.currentTime;
+    src.buffer = b; bp.type = 'bandpass'; bp.Q.value = 6; bp.frequency.setValueAtTime(2400, t0); bp.frequency.exponentialRampToValueAtTime(500, t0 + len);
+    gn.gain.value = 0.9 * g; src.connect(bp); bp.connect(gn); gn.connect(sfx); src.start();
+    for (const m of [61, 62, 66]) voice(m, t0, 1.6, (Math.random() - 0.5) * 60, 0.12 * g);
   };
 
   // a footstep: a short filtered tap, louder when sprinting
