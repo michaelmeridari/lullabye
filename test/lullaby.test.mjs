@@ -1,0 +1,75 @@
+// The Lullaby's rules (js/lullaby.js), checked without a browser: node --test test/
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createLullaby, stepLullaby, RULES, NOISE } from '../js/lullaby.js';
+
+const opts = { rand: () => 0.5, isSafe: (x, z) => z > 0.5, bounds: { x0: -30, x1: 30, z0: -70, z1: -2 } };
+const run = (L, secs, players = [], noisesAt = () => []) => {
+  const ev = [];
+  for (let t = 0; t < secs; t += 0.05) ev.push(...stepLullaby(L, 0.05, players, noisesAt(t), opts));
+  return ev;
+};
+
+test('it hears a noise within its range and goes quiet to listen', () => {
+  const L = createLullaby(0, -30);
+  stepLullaby(L, 0.05, [], [{ x: 0, z: -40, r: NOISE.sprint, by: 'a' }], opts);
+  assert.equal(L.mode, 'listen');
+});
+
+test('a crouched step far away is not heard', () => {
+  const L = createLullaby(0, -30);
+  stepLullaby(L, 0.05, [], [{ x: 0, z: -40, r: NOISE.crouch, by: 'a' }], opts);
+  assert.equal(L.mode, 'drift');
+});
+
+test('after listening it hunts towards the last noise, not towards you', () => {
+  const L = createLullaby(0, -30);
+  const quiet = { id: 'a', x: 10, z: -30, moving: false, alive: true };
+  run(L, RULES.listenTime + 0.2, [quiet], (t) => (t === 0 ? [{ x: -10, z: -30, r: 15, by: 'a' }] : []));
+  assert.equal(L.mode, 'hunt');
+  run(L, 2, [quiet]);
+  assert.ok(L.x < -2, 'it went towards the noise');
+});
+
+test('repeated noise from one player locks it on, and silence breaks the lock', () => {
+  const L = createLullaby(0, -30);
+  const p = { id: 'a', x: 0, z: -45, moving: false, alive: true };
+  run(L, 3, [p], (t) => (Math.abs(t % 0.5) < 0.05 ? [{ x: p.x, z: p.z, r: 15, by: 'a' }] : []));
+  assert.equal(L.mode, 'lock');
+  assert.equal(L.lockId, 'a');
+  p.x = 25; p.z = -10;               // gone quiet and far away
+  run(L, RULES.loseLockTime + 0.5, [p]);
+  assert.notEqual(L.mode, 'lock');
+});
+
+test('within reach while hunting it grabs, and eats after the lift', () => {
+  const L = createLullaby(0, -30);
+  L.mode = 'hunt'; L.target = { x: 0, z: -31 };
+  const p = { id: 'a', x: 0, z: -31, moving: false, alive: true };
+  const ev = run(L, RULES.grabTime + 0.3, [p]);
+  assert.deepEqual(ev.map((e) => e.k), ['grab', 'eat']);
+});
+
+test('a friend making noise during the lift makes it drop you', () => {
+  const L = createLullaby(0, -30);
+  L.mode = 'hunt'; L.target = { x: 0, z: -31 };
+  const p = { id: 'a', x: 0, z: -31, moving: false, alive: true };
+  const ev = run(L, 3, [p], (t) => (t > 1 && t < 1.06 ? [{ x: 8, z: -30, r: NOISE.land, by: 'b' }] : []));
+  assert.deepEqual(ev.map((e) => e.k).slice(0, 2), ['grab', 'drop']);
+});
+
+test('bumping into it while it drifts makes it listen, not kill', () => {
+  const L = createLullaby(0, -30);
+  const p = { id: 'a', x: 0.5, z: -30, moving: false, alive: true };
+  const ev = stepLullaby(L, 0.05, [p], [], opts);
+  assert.equal(ev.length, 0);
+  assert.equal(L.mode, 'listen');
+});
+
+test('it never walks into town', () => {
+  const L = createLullaby(0, -3);
+  L.mode = 'lock'; L.lockId = 'a';
+  const p = { id: 'a', x: 0, z: 0.4, moving: true, alive: true };
+  run(L, 5, [p], () => [{ x: 0, z: 0.4, r: 15, by: 'a' }]);
+  assert.ok(L.z <= 0.5);
+});

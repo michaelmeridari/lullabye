@@ -1,0 +1,37 @@
+# Make the missing sound clips with ElevenLabs (tools/sounds/make_sounds.mjs) and commit them.
+# Run it from GitHub: Actions › Make sounds › Run workflow. Needs the repository secret
+# ELEVENLABS_API_KEY (Settings › Secrets and variables › Actions).
+name: Make sounds
+on:
+  workflow_dispatch:
+    inputs:
+      only:
+        description: 'Just these sounds (comma-separated keys); leave empty for all missing'
+        required: false
+        default: ''
+permissions:
+  contents: write
+jobs:
+  make:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Make the clips
+        env:
+          ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
+          ONLY: ${{ github.event.inputs.only }}
+        run: |
+          if [ -n "$ONLY" ]; then node tools/sounds/make_sounds.mjs --only "$ONLY"; else node tools/sounds/make_sounds.mjs; fi
+      - name: Commit them
+        run: |
+          git config user.name "Lullabye sounds"
+          git config user.email "actions@users.noreply.github.com"
+          git add sounds
+          git diff --cached --quiet && { echo "Nothing new"; exit 0; }
+          git commit -m "Sounds made with ElevenLabs"
+          for i in 1 2 3 4 5; do git pull --rebase && git push && exit 0; sleep $((i * 10)); done
+          exit 1

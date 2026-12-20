@@ -1,0 +1,16 @@
+// Cloudflare Workers, as ORCA: the game's static files plus each town's room (a Durable Object).
+// Deployed by Cloudflare from the GitHub repo on every push (Workers Builds), or locally with
+// `npx wrangler deploy`. `npm start` builds and runs it all locally (http://localhost:8787/).
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "lullabye",
+  "main": "worker/index.js",
+  "compatibility_date": "2026-08-01",
+  "build": { "command": "node build.mjs" },
+  "assets": { "directory": "./dist", "binding": "ASSETS" },
+  "durable_objects": {
+    "bindings": [{ "name": "TOWN", "class_name": "Town" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Town"] }],
+  "observability": { "enabled": true }
+}

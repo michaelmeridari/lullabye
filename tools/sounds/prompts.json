@@ -1,0 +1,22 @@
+{
+  "ly-scream": {
+    "prompt": "A man's sudden terrified scream, raw and desperate, close to the microphone, cut off abruptly at the end, horror, no music.",
+    "seconds": 1.6
+  },
+  "ly-bite": {
+    "prompt": "Huge monstrous jaws snapping shut and crunching through flesh and bone, one heavy wet bite, close up, horror sound effect, no music, no voices.",
+    "seconds": 1.2
+  },
+  "ly-chew": {
+    "prompt": "A large monster wetly chewing and gnawing, squelching flesh and cracking bones, slow and heavy, close up, horror, no music, no voices.",
+    "seconds": 3
+  },
+  "ly-tear": {
+    "prompt": "Flesh tearing and ripping wetly, gory, close up, horror sound effect, no music, no voices.",
+    "seconds": 1.2
+  },
+  "ly-swallow": {
+    "prompt": "A deep, slimy, monstrous gulp and swallow, wet and guttural, horror, no music, no voices.",
+    "seconds": 1.5
+  }
+}

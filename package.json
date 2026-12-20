@@ -1,0 +1,20 @@
+{
+  "name": "lullabye",
+  "version": "0.1.0",
+  "description": "Lullabye: a co-op survival horror game in the browser.",
+  "license": "UNLICENSED",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "start": "node build.mjs && npx wrangler dev",
+    "test": "node --test test/*.test.mjs"
+  },
+  "dependencies": {
+    "three": "0.128.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0",
+    "wrangler": "^4.151.1"
+  }
+}

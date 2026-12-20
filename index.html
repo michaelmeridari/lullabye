@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lullabye</title>
+<meta name="claude:search" content="Lullabye, a co-op survival horror game in the browser, in its first grey-box test: a gatehouse yard, a winding foggy road and an outpost, with the Lullaby, an unkillable monster that hunts by sound. First person, PS1-style low resolution. Walk, crouch, sprint, throw stones to distract it, gather food and supplies, and get home.">
+<link href="https://fonts.googleapis.com/css2?family=IM+Fell+English+SC&display=swap" rel="stylesheet">
+<style>
+html,body{margin:0;height:100%;background:#151715;color:#e4e6df;font:15px/1.5 system-ui,sans-serif;overflow:hidden}
+#view{position:fixed;inset:0;width:100vw;height:100dvh;display:block;image-rendering:pixelated}
+#hurt{position:fixed;inset:0;pointer-events:none;opacity:0;background:radial-gradient(ellipse at 50% 50%,transparent 40%,rgba(110,0,0,.85) 100%)}
+#vig{position:fixed;inset:0;pointer-events:none;background:radial-gradient(ellipse at 50% 45%,transparent 50%,rgba(0,0,0,.55) 100%)}
+#msg{position:fixed;left:0;right:0;bottom:12%;text-align:center;font-size:17px;text-shadow:0 1px 6px #000;opacity:0;transition:opacity .4s;pointer-events:none}
+#msg.on{opacity:1}
+#debug,#stats{position:fixed;left:12px;top:12px;white-space:pre;font:13px/1.4 ui-monospace,monospace;background:rgba(0,0,0,.5);padding:6px 10px;border-radius:4px;pointer-events:none}
+#stats{top:auto;bottom:12px;display:none}#stats.on{display:block}
+#debug{display:none}
+#cross{position:fixed;left:50%;top:50%;width:4px;height:4px;margin:-2px;background:rgba(228,230,223,.5);border-radius:50%;pointer-events:none}
+.screen{position:fixed;inset:0;display:grid;place-items:center;background:#0d0e0d;transition:opacity .6s}
+.screen.gone{opacity:0;pointer-events:none}
+#dead{opacity:0;pointer-events:none;background:#000}#dead.on{opacity:1;pointer-events:auto}
+.card{text-align:center;max-width:420px;padding:20px}
+h1{font:400 clamp(40px,9vw,64px)/1 "IM Fell English SC",Georgia,serif;margin:0 0 6px}
+h1 span{color:#8a1f1c}
+.card p{color:#a9ada4;margin:8px 0 18px}
+input,button{font:inherit;font-size:16px;min-height:44px;border-radius:6px;border:1px solid #555;padding:0 14px}
+input{background:#1c1e1c;color:#e4e6df;width:220px}
+button{background:#2a2d2a;color:#e4e6df;cursor:pointer;margin-left:6px}
+button:focus-visible,input:focus-visible{outline:2px solid #e4e6df;outline-offset:2px}
+.keys{font-size:13px;color:#8c9088;margin-top:18px;line-height:1.7}
+#deadName{color:#8a1f1c}
+</style>
+</head>
+<body>
+<canvas id="view"></canvas>
+<div id="vig"></div><div id="hurt"></div><div id="cross"></div>
+<div id="msg"></div><div id="debug"></div><div id="stats"></div>
+<div id="title" class="screen"><div class="card">
+  <h1>Lulla<span>bye</span></h1>
+  <p>Grey-box test. Headphones on: the song tells you where it is.</p>
+  <input id="name" maxlength="24" placeholder="Your name" autocomplete="off"><button id="enter" type="button">Enter</button>
+  <div class="keys">W A S D walk · Shift sprint (loud) · C crouch (quiet)<br>G throw a stone · click swing · E use · N noise rings · Tab stats</div>
+</div></div>
+<div id="dead" class="screen"><div class="card">
+  <h1 style="font-size:40px">It sang you to sleep.</h1>
+  <p><span id="deadName"></span> is on the plaque now.</p>
+  <button id="again" type="button">Wake as the next generation</button>
+</div></div>
+<script type="module" src="main.js"></script>
+</body>
+</html>

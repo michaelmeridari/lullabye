@@ -1,0 +1,142 @@
+// The Lullaby's rules (concept doc, "The Lullaby: rules"), as pure logic so it can be tested
+// without a browser. The host's game runs stepLullaby() and sends the result to everyone.
+//
+//   const L = createLullaby(x, z);
+//   const events = stepLullaby(L, dt, players, noises, opts);
+//     players: [{ id, x, z, moving, lit, alive }]   (everyone, the host too)
+//     noises:  [{ x, z, r, by }]                     noises made since the last step (r: metres it carries)
+//     opts:    { rand, isSafe(x, z), bounds: { x0, x1, z0, z1 } }
+//   events: [{ k: 'grab' | 'drop' | 'eat', id }]
+//
+// Modes: drift (wanders, sings softly), listen (heard or glimpsed something: stops, goes quiet),
+// hunt (heads for where it last sensed you), lock (properly onto you: comes fast, in lurching
+// bursts), search (circles the spot, then drifts again), grab (holding someone up).
+// All the numbers are starting values, to tune in testing.
+
+export const RULES = {
+  driftSpeed: 0.8, huntSpeed: 2.5, lockSpeed: 5.5,
+  listenTime: 1.2,          // s it stands still, listening, before it hunts
+  searchTime: 20,           // s it circles the spot before it gives up
+  loseLockTime: 4,          // s without sensing its target before a lock breaks
+  sight: 6, sightLit: 14,   // m: it only notices movement this close (further if you carry a light)
+  lockSenses: 3, lockWindow: 6,   // sensing the same player this often within this many s locks on
+  reach: 1.5,               // m: within this while hunting or locked, it grabs you
+  bump: 1.2,                // m: walking into it while it drifts makes it listen
+  grabTime: 2.2,            // s it holds you up before it eats you
+  rescueWindow: 2.0,        // s into the lift in which a noise elsewhere makes it drop you
+};
+
+// how far each kind of noise carries (m)
+export const NOISE = { crouch: 2, walk: 5, sprint: 15, melee: 10, land: 12, mutter: 6, gun: 60 };
+
+export const createLullaby = (x, z) => ({
+  x, z, face: 0, mode: 'drift', t: 0, clock: 0,
+  target: null, wander: null, senses: [], lockId: null, victim: null, speed: 0,
+});
+
+const d2 = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
+
+export function stepLullaby(L, dt, players, noises, opts = {}) {
+  const R = RULES, rand = opts.rand || Math.random, isSafe = opts.isSafe || (() => false);
+  const B = opts.bounds || { x0: -40, x1: 40, z0: -80, z1: 10 };
+  const ev = [];
+  L.clock += dt; L.t += dt;
+  // someone it has just eaten may still look alive for a moment over the network: leave them be
+  L.eaten = (L.eaten || []).filter((e) => L.clock - e.at < 5);
+  const alive = players.filter((p) => p.alive && !isSafe(p.x, p.z) && !L.eaten.some((e) => e.id === p.id));
+
+  // ---- senses: it hears well and sees poorly ----
+  const fresh = [];
+  for (const n of noises) if (d2(L, n) <= n.r) fresh.push({ x: n.x, z: n.z, by: n.by, at: L.clock, seen: false });
+  for (const p of alive) if (p.moving && d2(L, p) <= (p.lit ? R.sightLit : R.sight)) fresh.push({ x: p.x, z: p.z, by: p.id, at: L.clock, seen: true });
+  L.senses.push(...fresh);
+  L.senses = L.senses.filter((s) => L.clock - s.at <= R.lockWindow);
+  const last = fresh[fresh.length - 1];
+
+  const go = (mode) => { L.mode = mode; L.t = 0; };
+  const moveTo = (tx, tz, speed) => {
+    const dx = tx - L.x, dz = tz - L.z, len = Math.hypot(dx, dz);
+    if (len < 0.05) { L.speed = 0; return true; }
+    let s = Math.min(len, speed * dt);
+    let nx = L.x + dx / len * s, nz = L.z + dz / len * s;
+    if (isSafe(nx, nz)) { L.speed = 0; return true; }   // it never enters town
+    nx = Math.max(B.x0, Math.min(B.x1, nx)); nz = Math.max(B.z0, Math.min(B.z1, nz));
+    L.x = nx; L.z = nz; L.speed = speed; L.face = Math.atan2(dx, dz);
+    return len - s < 0.3;
+  };
+  const tryGrab = () => {
+    const v = alive.find((p) => d2(L, p) <= R.reach);
+    if (!v) return false;
+    L.victim = v.id; L.face = Math.atan2(v.x - L.x, v.z - L.z); L.speed = 0;
+    go('grab'); ev.push({ k: 'grab', id: v.id });
+    return true;
+  };
+  const lockCandidate = () => {
+    for (const s of fresh) if (s.seen) return s.by;
+    const counts = new Map();
+    for (const s of L.senses) if (s.by) counts.set(s.by, (counts.get(s.by) || 0) + 1);
+    for (const [id, n] of counts) if (n >= R.lockSenses) return id;
+    return null;
+  };
+
+  switch (L.mode) {
+    case 'drift': {
+      if (!L.wander || moveTo(L.wander.x, L.wander.z, R.driftSpeed)) {
+        L.wander = { x: B.x0 + rand() * (B.x1 - B.x0), z: B.z0 + rand() * (B.z1 - B.z0) };
+      }
+      const bumped = alive.find((p) => d2(L, p) <= R.bump);
+      if (bumped) { L.target = { x: bumped.x, z: bumped.z }; go('listen'); }
+      else if (last) { L.target = { x: last.x, z: last.z }; go('listen'); }
+      break;
+    }
+    case 'listen':
+      L.speed = 0;
+      if (last) L.target = { x: last.x, z: last.z };
+      if (L.t >= R.listenTime) go('hunt');
+      break;
+    case 'hunt': {
+      if (last) L.target = { x: last.x, z: last.z };
+      const lock = lockCandidate();
+      if (lock) { L.lockId = lock; go('lock'); break; }
+      if (tryGrab()) break;
+      if (!L.target || moveTo(L.target.x, L.target.z, R.huntSpeed)) go('search');
+      break;
+    }
+    case 'lock': {
+      const p = alive.find((q) => q.id === L.lockId);
+      const lastOf = [...L.senses].reverse().find((s) => s.by === L.lockId);
+      if (!p || !lastOf || L.clock - lastOf.at > R.loseLockTime) {
+        L.target = lastOf ? { x: lastOf.x, z: lastOf.z } : L.target;
+        L.lockId = null; go('hunt'); break;
+      }
+      if (tryGrab()) break;
+      const burst = 0.35 + 0.65 * Math.max(0, Math.sin(L.clock * 3));   // lurching
+      moveTo(p.x, p.z, R.lockSpeed * burst);
+      break;
+    }
+    case 'search': {
+      if (last) { L.target = { x: last.x, z: last.z }; go('hunt'); break; }
+      if (tryGrab()) break;
+      const a = L.clock * 0.4, c = L.target || L;
+      moveTo(c.x + Math.cos(a) * 2, c.z + Math.sin(a) * 2, R.driftSpeed);
+      if (L.t >= R.searchTime) { L.target = null; go('drift'); }
+      break;
+    }
+    case 'grab': {
+      L.speed = 0;
+      const rescue = noises.find((n) => n.by !== L.victim && d2(L, n) <= n.r);
+      if (rescue && L.t <= R.rescueWindow) {
+        ev.push({ k: 'drop', id: L.victim });
+        L.victim = null; L.target = { x: rescue.x, z: rescue.z }; go('hunt');
+      } else if (L.t >= R.grabTime) {
+        ev.push({ k: 'eat', id: L.victim }); L.eaten.push({ id: L.victim, at: L.clock });
+        L.target = { x: L.x, z: L.z }; L.victim = null; L.lockId = null; go('search');
+      }
+      break;
+    }
+  }
+  return ev;
+}
+
+// what the song should sound like: 0 calm .. 1 fully distorted (for the audio)
+export const menace = (L) => ({ drift: 0, listen: 0, search: 0.3, hunt: 0.6, lock: 1, grab: 1 })[L.mode] ?? 0;
