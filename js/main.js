@@ -165,7 +165,9 @@ const monsterCall = (e) => { net.event(e.k, { id: e.id }); onEvent(net.id, e.k, 
 
 const near = (p, range) => Math.max(0, 1 - Math.hypot(me.x - p.x, me.z - p.z) / range);   // loudness by distance
 // a recorded clip from a place (or in your head), else the made-on-the-spot stand-in
-const snd = (clip, fx, g = 1, pos = null) => { if (!A.play(clip, g, pos ? { x: pos.x, y: 1.5, z: pos.z } : null)) A.fx(fx, pos ? g * near(pos, 30) : g); };
+const ZOMBIE_VOICE = 0.5;   // how loud the shamblers' moans, wails and groans are
+const snd = (clip, fx, g = 1, pos = null) => {
+  if (clip.startsWith('sh-')) g *= ZOMBIE_VOICE; if (!A.play(clip, g, pos ? { x: pos.x, y: 1.5, z: pos.z } : null)) A.fx(fx, pos ? g * near(pos, 30) : g); };
 
 // the host applies hits (its own and those sent by others): the shambler groans, which is loud
 function applyHit(i, dmg, heavy, by, px, pz) {
