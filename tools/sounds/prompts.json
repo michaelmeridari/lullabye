@@ -18,5 +18,49 @@
   "ly-swallow": {
     "prompt": "A deep, slimy, monstrous gulp and swallow, wet and guttural, horror, no music, no voices.",
     "seconds": 1.5
+  },
+  "sh-moan": {
+    "prompt": "A zombie's low, slow, hollow moan in the distance, rotten throat, mournful and inhuman, outdoors in fog, horror, no music.",
+    "seconds": 2.5
+  },
+  "sh-alert": {
+    "prompt": "A zombie suddenly notices prey: a sharp rising guttural snarl that turns into a hungry wailing moan, horror, no music.",
+    "seconds": 1.8
+  },
+  "sh-groan": {
+    "prompt": "A zombie grunts and groans in pain as it is struck, wet throaty growl, short, horror, no music.",
+    "seconds": 0.9
+  },
+  "sh-die": {
+    "prompt": "A zombie's dying gurgle, a rattling wet death groan, then a heavy body collapsing onto dirt, horror, no music.",
+    "seconds": 2.2
+  },
+  "sh-attack": {
+    "prompt": "A zombie lunges to attack: a vicious short snarling roar, rasping and wet, horror, no music.",
+    "seconds": 1.0
+  },
+  "hit-pipe": {
+    "prompt": "A heavy metal pipe smashing into a body, a meaty dull thud with a crack of bone, close up, brutal, no music, no voices.",
+    "seconds": 0.6
+  },
+  "hit-heavy": {
+    "prompt": "A brutal full swing of a steel pipe crushing into a skull, a huge wet crunching thud, close up, gory, no music, no voices.",
+    "seconds": 0.8
+  },
+  "swing": {
+    "prompt": "A quick swish of a heavy metal pipe swung through the air, a single short whoosh, close up, no music, no voices.",
+    "seconds": 0.5
+  },
+  "claw-hit": {
+    "prompt": "Being struck hard by a zombie: a heavy blow to the body with tearing cloth and a pained breath, close up, no music.",
+    "seconds": 0.7
+  },
+  "block-hit": {
+    "prompt": "A zombie's arm hitting a steel pipe held up to block, a dull clang and scrape of metal against flesh, close up, no music, no voices.",
+    "seconds": 0.6
+  },
+  "step-dirt": {
+    "prompt": "A single footstep on damp dirt and gravel, close up, quiet, no music, no voices.",
+    "seconds": 0.5
   }
 }
