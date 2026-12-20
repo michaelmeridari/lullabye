@@ -29,6 +29,8 @@ export const SH = {
   knock: 0.35, knockHeavy: 0.9,     // m it is shoved back by a hit
   alertRange: 18,                   // m: its wail reaches the rest of the pack and any others this close
   packSpeed: 0.35,                  // m/s: how fast a pack's roaming centre wanders
+  gateBuffer: 7,                    // m: they stop this far short of town when chasing
+  roamBuffer: 16,                   // m: and roam no closer to town than this
   groan: 9,                         // m: the noise it makes when hit
 };
 
@@ -45,6 +47,8 @@ export function stepShambler(S, dt, players, noises, opts = {}) {
   const go = (m) => { S.mode = m; S.t = 0; };
   const alive = players.filter((p) => p.alive && !isSafe(p.x, p.z));
 
+  // (it doesn't hear players who are already safe in town, even if their noise carries outside)
+  const safeIds = new Set(players.filter((p) => isSafe(p.x, p.z)).map((p) => p.id));
   // senses: it sees better than the Lullaby (still things too, close up) and hears less well
   let seen = null, bestD = Infinity;
   for (const p of alive) {
@@ -55,7 +59,7 @@ export function stepShambler(S, dt, players, noises, opts = {}) {
     if (S.mode === 'idle') ev.push({ k: 'alert', target: { id: seen.id, x: seen.x, z: seen.z } });
     S.target = { id: seen.id, x: seen.x, z: seen.z }; S.seenAt = S.clock;
   }
-  else for (const n of noises) if (!isSafe(n.x, n.z) && d2(S, n) <= n.r * SH.hear && n.by !== 'sh') { S.target = { id: n.by, x: n.x, z: n.z }; S.seenAt = S.clock; }
+  else for (const n of noises) if (!isSafe(n.x, n.z) && !safeIds.has(n.by) && d2(S, n) <= n.r * SH.hear && n.by !== 'sh') { S.target = { id: n.by, x: n.x, z: n.z }; S.seenAt = S.clock; }
 
   const moveTo = (tx, tz, speed) => {
     const len = Math.hypot(tx - S.x, tz - S.z);
@@ -72,7 +76,7 @@ export function stepShambler(S, dt, players, noises, opts = {}) {
       const progress = Math.hypot(gx - S.x, gz - S.z) - Math.hypot(gx - nx, gz - nz);
       S.stuck = progress < s * 0.3 ? (S.stuck || 0) + dt : 0;
     }
-    S.x = Math.max(B.x0, Math.min(B.x1, nx)); S.z = Math.max(B.z0, Math.min(B.z1 - 4, nz));
+    S.x = Math.max(B.x0, Math.min(B.x1, nx)); S.z = Math.max(B.z0, Math.min(B.z1 - SH.gateBuffer, nz));
     S.speed = speed; S.face = Math.atan2(dx, dz);
     return len - s < 0.3;
   };
@@ -88,7 +92,10 @@ export function stepShambler(S, dt, players, noises, opts = {}) {
       break;
     }
     case 'chase': {
-      if (!S.target || S.clock - S.seenAt > SH.forget) { S.target = null; go('idle'); break; }
+      if (!S.target || S.clock - S.seenAt > SH.forget) { S.target = null; S.route = null; go('idle'); break; }
+      // they made it home: the shamblers lose interest and drift back out to their pack
+      const tp = alive.find((q) => q.id === S.target.id);
+      if (!tp && players.some((q) => q.id === S.target.id && isSafe(q.x, q.z)) || isSafe(S.target.x, S.target.z)) { S.target = null; S.route = null; go('idle'); break; }
       const p = alive.find((q) => q.id === S.target.id);
       const tgt = p && S.clock - S.seenAt < 0.5 ? p : S.target;      // follow them while it senses them
       if (p && d2(S, p) <= SH.reach && canSee(S.x, S.z, p.x, p.z, 0.8)) { S.face = Math.atan2(p.x - S.x, p.z - S.z); S.speed = 0; go('windup'); break; }
@@ -148,15 +155,34 @@ export function alertPack(all, from, target) {
 export const createPack = (x, z) => ({ x, z, goal: null });
 export function stepPack(P, members, dt, rand, B, roadX) {
   if (!P.goal || Math.hypot(P.goal.x - P.x, P.goal.z - P.z) < 1) {
-    const z = B.z0 + 6 + rand() * (B.z1 - B.z0 - 14);
+    const z = B.z0 + 6 + rand() * (B.z1 - SH.roamBuffer - B.z0 - 6);
     P.goal = { x: roadX(z) + (rand() - 0.5) * 24, z };
   }
   // the pack only moves on while its members are idle and keeping up
   const idle = members.filter((S) => S.mode === 'idle');
   if (idle.length < members.filter((S) => S.mode !== 'dead').length) return;
+  // members that wandered off after a chase: the pack regroups where they are, rather than waiting
   const lag = idle.some((S) => Math.hypot(S.x - P.x, S.z - P.z) > 5);
-  if (lag) return;
-  const dx = P.goal.x - P.x, dz = P.goal.z - P.z, d = Math.hypot(dx, dz) || 1, s = Math.min(d, SH.packSpeed * dt);
-  P.x += dx / d * s; P.z += dz / d * s;
+  if (lag) {
+    const mx = idle.reduce((a, S) => a + S.x, 0) / idle.length, mz = idle.reduce((a, S) => a + S.z, 0) / idle.length;
+    P.x += (mx - P.x) * Math.min(1, dt * 0.5); P.z += (mz - P.z) * Math.min(1, dt * 0.5);
+  } else {
+    const dx = P.goal.x - P.x, dz = P.goal.z - P.z, d = Math.hypot(dx, dz) || 1, s = Math.min(d, SH.packSpeed * dt);
+    P.x += dx / d * s; P.z += dz / d * s;
+  }
+  P.z = Math.min(P.z, B.z1 - SH.roamBuffer);                 // and drifts back out, away from the gate
   members.forEach((S, i) => { const a = i * 2.4; S.home = { x: P.x + Math.cos(a) * 1.6, z: P.z + Math.sin(a) * 1.6 }; });
+  return;
+}
+
+// Bodies don't stand inside each other: push apart any two closer than their size.
+export function separate(all, collide) {
+  for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) {
+    const a = all[i], b = all[j]; if (a.mode === 'dead' || b.mode === 'dead') continue;
+    const dx = b.x - a.x, dz = b.z - a.z, d = Math.hypot(dx, dz), min = SH.radius * 2;
+    if (d >= min) continue;
+    const ux = d > 1e-4 ? dx / d : 1, uz = d > 1e-4 ? dz / d : 0, push = (min - d) / 2;
+    a.x -= ux * push; a.z -= uz * push; b.x += ux * push; b.z += uz * push;
+    if (collide) { [a.x, a.z] = collide(a.x, a.z, SH.radius); [b.x, b.z] = collide(b.x, b.z, SH.radius); }
+  }
 }

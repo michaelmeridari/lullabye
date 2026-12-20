@@ -13,7 +13,7 @@ import { createNet } from './net.js';
 import { createLullaby, stepLullaby, NOISE, RULES, menace } from './lullaby.js';
 import { createAudio } from './audio.js';
 import { createLullabyModel } from './lullaby-model.js';
-import { createShambler, stepShambler, hitShambler, inSlam, alertPack, createPack, stepPack, SH } from './shambler.js';
+import { createShambler, stepShambler, hitShambler, inSlam, alertPack, createPack, stepPack, separate, SH } from './shambler.js';
 import { createShamblerModel } from './shambler-model.js';
 import { roadX } from './world.js';
 
@@ -477,6 +477,7 @@ function frame() {
       monsterView = { x: L.x, z: L.z, face: L.face, mode: L.mode, victim: L.victim, speed: L.speed, tx: L.target?.x, tz: L.target?.z, on: 1 };
     } else monsterView = { x: 0, z: -500, face: 0, mode: 'drift', on: 0 };
     if (enabled.shambler) PACKS.forEach(({ P }, pi) => stepPack(P, SHS.filter((S) => S.pack === pi), dt, Math.random, W.bounds, roadX));
+    if (enabled.shambler) separate(SHS, W.collide);
     if (enabled.shambler) SHS.forEach((S, i) => {
       const before = S.mode;
       for (const e of stepShambler(S, dt, players, noises, wopts)) {

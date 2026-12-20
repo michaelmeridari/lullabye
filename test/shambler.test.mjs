@@ -1,7 +1,7 @@
 // The shambler's rules (js/shambler.js): node --test test/
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createShambler, stepShambler, hitShambler, inSlam, alertPack, SH } from '../js/shambler.js';
+import { createShambler, stepShambler, hitShambler, inSlam, alertPack, separate, createPack, stepPack, SH } from '../js/shambler.js';
 
 const opts = { isSafe: (x, z) => z > 0.5, bounds: { x0: -30, x1: 30, z0: -70, z1: -2 } };
 const run = (S, secs, players = [], noisesAt = () => []) => {
@@ -66,7 +66,21 @@ test('walking away outpaces it', () => {
 test('it never follows you into town', () => {
   const S = createShambler(0, -5);
   run(S, 6, [{ id: 'a', x: 0, z: 2, moving: true, alive: true }], () => [{ x: 0, z: -3, r: 15, by: 'a' }]);
-  assert.ok(S.z <= -2);
+  assert.ok(S.z <= -2 - SH.gateBuffer + 1e-9, 'stops short of the gate');
+});
+
+test('a pack roams, but never up to the gate', () => {
+  const B = { x0: -30, x1: 30, z0: -70, z1: -2 }, P = createPack(0, -20), members = [createShambler(0, -20), createShambler(1, -20)];
+  let s = 3; const r = () => (s = (s * 16807) % 2147483647) / 2147483647;
+  let maxZ = -Infinity;
+  for (let i = 0; i < 20000; i++) { stepPack(P, members, 0.05, r, B, () => 0); maxZ = Math.max(maxZ, P.z); }
+  assert.ok(maxZ <= B.z1 - SH.roamBuffer + 1e-9);
+});
+
+test('they do not stand inside each other', () => {
+  const a = createShambler(0, -30), b = createShambler(0.1, -30);
+  separate([a, b]);
+  assert.ok(Math.hypot(a.x - b.x, a.z - b.z) >= SH.radius * 2 - 1e-9);
 });
 
 test('spotting someone makes it wail, and its pack comes too', () => {
@@ -83,4 +97,14 @@ test('a hit shoves it back', () => {
   const S = createShambler(0, -30);
   hitShambler(S, 10, true, 'a', 0, -28);
   assert.ok(S.z < -30.5);
+});
+
+test('once you are inside town they give up and go back out', () => {
+  const S = createShambler(0, -12);
+  const p = { id: 'a', x: 0, z: -15, moving: true, alive: true };
+  run(S, 0.2, [p]);
+  assert.equal(S.mode, 'chase');
+  p.z = 3;                                   // through the gate
+  run(S, 0.2, [p]);
+  assert.equal(S.mode, 'idle');
 });
