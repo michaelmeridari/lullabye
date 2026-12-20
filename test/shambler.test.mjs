@@ -108,3 +108,13 @@ test('once you are inside town they give up and go back out', () => {
   run(S, 0.2, [p]);
   assert.equal(S.mode, 'idle');
 });
+
+test('once hunting, it spots someone standing still further off', () => {
+  const S = createShambler(0, -30);
+  const still = { id: 'a', x: 0, z: -40, moving: false, alive: true };
+  run(S, 0.2, [still]);
+  assert.equal(S.mode, 'idle', 'idle, 10 m off, it misses you');
+  S.mode = 'chase'; S.target = { id: 'b', x: 0, z: -60 }; S.seenAt = S.clock;
+  run(S, 0.1, [still]);
+  assert.equal(S.target.id, 'a', 'hunting, it spots you');
+});

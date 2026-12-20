@@ -241,7 +241,7 @@ addEventListener('mouseup', (e) => {
 });
 
 // ---------- melee: tap for a quick swing, hold for a heavy one ----------
-const ATK = { light: { dmg: 25, hitAt: 0.14, len: 0.45, noise: 6 }, heavy: { dmg: 50, hitAt: 0.22, len: 0.75, noise: 9 }, heavyHold: 0.35, reach: 2.4, arc: 0.85 };
+const ATK = { light: { dmg: 25, hitAt: 0.08, len: 0.34, noise: 6 }, heavy: { dmg: 50, hitAt: 0.15, len: 0.55, noise: 9 }, heavyHold: 0.35, reach: 2.4, arc: 0.85 };
 function release() {
   const heavy = me.atk.t >= ATK.heavyHold;
   me.atk = { phase: 'swing', t: 0, heavy, done: false };

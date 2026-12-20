@@ -19,6 +19,7 @@ export const SH = {
   hp: 55,                           // three quick hits, or a heavy one and a quick one
   shuffle: 0.45, chaseSpeed: 1.4,   // m/s: slower than your walk (1.6), so walking away works, slowly
   hear: 0.8,                        // it hears noises within this share of their radius
+  sightStillHunting: 12,            // m: once it is after someone it is sharper: it spots you standing still within 12
   sight: 18, sightStill: 8,         // m: it sees you moving within 18 (better than the Lullaby), standing still within 8 (crouched: half)
   forget: 8,                        // s without sensing anyone: it gives up and goes back to shuffling
   reach: 1.6,                       // m: starts its wind-up when you are this close
@@ -52,7 +53,7 @@ export function stepShambler(S, dt, players, noises, opts = {}) {
   // senses: it sees better than the Lullaby (still things too, close up) and hears less well
   let seen = null, bestD = Infinity;
   for (const p of alive) {
-    const d = d2(S, p), range = (p.moving ? SH.sight : SH.sightStill) * (p.crouch ? 0.5 : 1);
+    const d = d2(S, p), range = (p.moving ? SH.sight : S.mode === 'idle' ? SH.sightStill : SH.sightStillHunting) * (p.crouch ? 0.5 : 1);
     if (d <= range && d < bestD && canSee(S.x, S.z, p.x, p.z, p.crouch ? 0.8 : 1.4)) { seen = p; bestD = d; }
   }
   if (seen) {
