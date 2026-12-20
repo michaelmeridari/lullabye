@@ -18,8 +18,8 @@ export const RULES = {
   listenTime: 1.2,          // s it stands still, listening, before it hunts
   searchTime: 20,           // s it circles the spot before it gives up
   loseLockTime: 4,          // s without sensing its target before a lock breaks
-  sight: 6,                 // m: it sees you moving within this, if nothing stands between you
-  sightCrouch: 3,           // m: a slow crouch-walk is only seen this close
+  sight: 10,                // m: it sees you moving within this, if nothing stands between you
+  sightCrouch: 5,           // m: a slow crouch-walk is only seen this close
   sightLit: 14,             // m: further if you carry a light
   lockSenses: 3, lockWindow: 6,   // sensing the same player this often within this many s locks on
   reach: 1.5,               // m: within this while hunting or locked, it grabs you

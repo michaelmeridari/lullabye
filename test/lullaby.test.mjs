@@ -102,8 +102,8 @@ test('it cannot see you through a wall', () => {
 
 test('a crouch-walk in the open is only seen close', () => {
   const L = createLullaby(0, -30);
-  stepLullaby(L, 0.05, [{ id: 'a', x: 0, z: -34.5, moving: true, crouch: true, alive: true }], [], opts);
+  stepLullaby(L, 0.05, [{ id: 'a', x: 0, z: -35.5, moving: true, crouch: true, alive: true }], [], opts);
   assert.equal(L.mode, 'drift');
-  stepLullaby(L, 0.05, [{ id: 'a', x: 0, z: -32.5, moving: true, crouch: true, alive: true }], [], opts);
+  stepLullaby(L, 0.05, [{ id: 'a', x: 0, z: -34.5, moving: true, crouch: true, alive: true }], [], opts);
   assert.equal(L.mode, 'listen');
 });
