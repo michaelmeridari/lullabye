@@ -23,7 +23,9 @@ export const RULES = {
   reach: 1.5,               // m: within this while hunting or locked, it grabs you
   bump: 1.2,                // m: walking into it while it drifts makes it listen
   grabTime: 2.2,            // s it holds you up before it eats you
-  rescueWindow: 2.0,        // s into the lift in which a noise elsewhere makes it drop you
+  rescueWindow: 2.0,
+  gateBuffer: 6,             // m: it comes no closer to town than this (the gate lamps keep it back)
+  wanderBuffer: 18,          // m: when it wanders it keeps this far out, so it isn't loitering at the gate        // s into the lift in which a noise elsewhere makes it drop you
 };
 
 // how far each kind of noise carries (m)
@@ -47,7 +49,8 @@ export function stepLullaby(L, dt, players, noises, opts = {}) {
 
   // ---- senses: it hears well and sees poorly ----
   const fresh = [];
-  for (const n of noises) if (d2(L, n) <= n.r) fresh.push({ x: n.x, z: n.z, by: n.by, at: L.clock, seen: false });
+  // the town is safe: nothing made inside the walls carries to it
+  for (const n of noises) if (!isSafe(n.x, n.z) && d2(L, n) <= n.r) fresh.push({ x: n.x, z: n.z, by: n.by, at: L.clock, seen: false });
   for (const p of alive) if (p.moving && d2(L, p) <= (p.lit ? R.sightLit : R.sight)) fresh.push({ x: p.x, z: p.z, by: p.id, at: L.clock, seen: true });
   L.senses.push(...fresh);
   L.senses = L.senses.filter((s) => L.clock - s.at <= R.lockWindow);
@@ -60,7 +63,7 @@ export function stepLullaby(L, dt, players, noises, opts = {}) {
     let s = Math.min(len, speed * dt);
     let nx = L.x + dx / len * s, nz = L.z + dz / len * s;
     if (isSafe(nx, nz)) { L.speed = 0; return true; }   // it never enters town
-    nx = Math.max(B.x0, Math.min(B.x1, nx)); nz = Math.max(B.z0, Math.min(B.z1, nz));
+    nx = Math.max(B.x0, Math.min(B.x1, nx)); nz = Math.max(B.z0, Math.min(B.z1 - R.gateBuffer, nz));
     L.x = nx; L.z = nz; L.speed = speed; L.face = Math.atan2(dx, dz);
     return len - s < 0.3;
   };
@@ -82,7 +85,7 @@ export function stepLullaby(L, dt, players, noises, opts = {}) {
   switch (L.mode) {
     case 'drift': {
       if (!L.wander || moveTo(L.wander.x, L.wander.z, R.driftSpeed)) {
-        L.wander = { x: B.x0 + rand() * (B.x1 - B.x0), z: B.z0 + rand() * (B.z1 - B.z0) };
+        L.wander = { x: B.x0 + rand() * (B.x1 - B.x0), z: B.z0 + rand() * (B.z1 - R.wanderBuffer - B.z0) };
       }
       const bumped = alive.find((p) => d2(L, p) <= R.bump);
       if (bumped) { L.target = { x: bumped.x, z: bumped.z }; go('listen'); }

@@ -73,3 +73,20 @@ test('it never walks into town', () => {
   run(L, 5, [p], () => [{ x: 0, z: 0.4, r: 15, by: 'a' }]);
   assert.ok(L.z <= 0.5);
 });
+
+test('noise from inside town does not reach it', () => {
+  const L = createLullaby(0, -10);
+  stepLullaby(L, 0.05, [], [{ x: 0, z: 4, r: NOISE.sprint, by: 'a' }], opts);
+  assert.equal(L.mode, 'drift');
+});
+
+test('it keeps back from the gate, and wanders well out', () => {
+  const L = createLullaby(0, -12);
+  L.mode = 'hunt'; L.target = { x: 0, z: -2.5 };
+  run(L, 10, []);
+  assert.ok(L.z <= opts.bounds.z1 - RULES.gateBuffer + 1e-9);
+  const W = createLullaby(0, -40); let maxZ = -Infinity, s = 1;
+  const r = () => (s = (s * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < 20000; i++) { stepLullaby(W, 0.05, [], [], { ...opts, rand: r }); maxZ = Math.max(maxZ, W.z); }
+  assert.ok(maxZ <= opts.bounds.z1 - RULES.wanderBuffer + 0.5, 'max z ' + maxZ);
+});
