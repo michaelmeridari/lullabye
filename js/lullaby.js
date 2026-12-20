@@ -23,7 +23,9 @@ export const RULES = {
   sightLit: 14,             // m: further if you carry a light
   lockSenses: 3, lockWindow: 6,   // sensing the same player this often within this many s locks on
   reach: 1.5,               // m: within this while hunting or locked, it grabs you
-  bump: 1.2,                // m: walking into it while it drifts makes it listen
+  bump: 1.2,
+  radius: 0.5,
+  huntTime: 15,             // s: a hunt that gets nowhere (a wall in the way) turns into a search              // m: its body, for bumping into walls                // m: walking into it while it drifts makes it listen
   grabTime: 2.2,            // s it holds you up before it eats you
   rescueWindow: 2.0,
   gateBuffer: 6,             // m: it comes no closer to town than this (the gate lamps keep it back)
@@ -67,12 +69,13 @@ export function stepLullaby(L, dt, players, noises, opts = {}) {
     let s = Math.min(len, speed * dt);
     let nx = L.x + dx / len * s, nz = L.z + dz / len * s;
     if (isSafe(nx, nz)) { L.speed = 0; return true; }   // it never enters town
+    if (opts.collide) [nx, nz] = opts.collide(nx, nz, R.radius);          // solid things stop it (it slides round them)
     nx = Math.max(B.x0, Math.min(B.x1, nx)); nz = Math.max(B.z0, Math.min(B.z1 - R.gateBuffer, nz));
     L.x = nx; L.z = nz; L.speed = speed; L.face = Math.atan2(dx, dz);
     return len - s < 0.3;
   };
   const tryGrab = () => {
-    const v = alive.find((p) => d2(L, p) <= R.reach);
+    const v = alive.find((p) => d2(L, p) <= R.reach && canSee(L.x, L.z, p.x, p.z));   // never through a wall
     if (!v) return false;
     L.victim = v.id; L.face = Math.atan2(v.x - L.x, v.z - L.z); L.speed = 0;
     go('grab'); ev.push({ k: 'grab', id: v.id });
@@ -106,7 +109,8 @@ export function stepLullaby(L, dt, players, noises, opts = {}) {
       const lock = lockCandidate();
       if (lock) { L.lockId = lock; go('lock'); break; }
       if (tryGrab()) break;
-      if (!L.target || moveTo(L.target.x, L.target.z, R.huntSpeed)) go('search');
+      // arrived, or stuck behind something for too long: search where it is
+      if (!L.target || moveTo(L.target.x, L.target.z, R.huntSpeed) || L.t > R.huntTime) go('search');
       break;
     }
     case 'lock': {

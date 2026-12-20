@@ -107,3 +107,18 @@ test('a crouch-walk in the open is only seen close', () => {
   stepLullaby(L, 0.05, [{ id: 'a', x: 0, z: -34.5, moving: true, crouch: true, alive: true }], [], opts);
   assert.equal(L.mode, 'listen');
 });
+
+test('it cannot grab you through a wall, and walls stop it', () => {
+  const wall = (ax, az, bx, bz) => !((az + 31) * (bz + 31) < 0);           // a thin wall along z = -31
+  const collide = (x, z) => [x, Math.max(z, -30.9)];                       // it can't cross it from the north side
+  const L = createLullaby(0, -30);
+  L.mode = 'hunt'; L.target = { x: 0, z: -31.5 };
+  const p = { id: 'a', x: 0, z: -31.5, moving: false, alive: true };
+  const ev = run(L, 3, [p]);
+  const o = { ...opts, canSee: wall, collide };
+  const L2 = createLullaby(0, -30); L2.mode = 'hunt'; L2.target = { x: 0, z: -31.5 };
+  const ev2 = []; for (let t = 0; t < 3; t += 0.05) ev2.push(...stepLullaby(L2, 0.05, [p], [], o));
+  assert.ok(ev.some((e) => e.k === 'grab'), 'grabs with no wall');
+  assert.equal(ev2.length, 0, 'no grab through the wall');
+  assert.ok(L2.z >= -30.9, 'the wall stopped it');
+});
