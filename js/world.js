@@ -4,6 +4,7 @@
 //
 //   const W = buildWorld(scene);
 //   W.isSafe(x, z)        inside the town or the outpost (monsters never go in)
+//   W.path(ax, az, bx, bz)    a route round the solid things, as waypoints (for the monsters)
 //   W.canSee(ax, az, bx, bz)  true if nothing tall stands between the two points
 //   W.collide(x, z, r)    pushes a circle of radius r out of the solid boxes: returns [x, z]
 //   W.spots               where things are: spawn, food, shop, shelter, plaque, outpost
@@ -105,6 +106,62 @@ export function buildWorld(scene) {
     }
     return [Math.max(-60, Math.min(60, x)), Math.max(-90, Math.min(21, z))];
   };
+  // route finding for the monsters: A* over a 0.5 m grid of the wild, solid boxes grown by the
+  // monster's radius so a route never scrapes a wall. Returns waypoints [{x, z}, ...] or null.
+  const G = 0.5, GX0 = -32, GZ0 = -82, GW = 128, GH = 168;   // covers x -32..32, z -82..2
+  let blocked = null;
+  const buildGrid = (r) => {
+    blocked = new Uint8Array(GW * GH);
+    for (const b of boxes) {
+      const i0 = Math.max(0, Math.floor((b.x0 - r - GX0) / G)), i1 = Math.min(GW - 1, Math.floor((b.x1 + r - GX0) / G));
+      const j0 = Math.max(0, Math.floor((b.z0 - r - GZ0) / G)), j1 = Math.min(GH - 1, Math.floor((b.z1 + r - GZ0) / G));
+      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) blocked[j * GW + i] = 1;
+    }
+  };
+  const cell = (x, z) => [Math.max(0, Math.min(GW - 1, Math.floor((x - GX0) / G))), Math.max(0, Math.min(GH - 1, Math.floor((z - GZ0) / G)))];
+  const nearestFree = (i, j) => {
+    if (!blocked[j * GW + i]) return [i, j];
+    for (let rr = 1; rr < 12; rr++) for (let dj = -rr; dj <= rr; dj++) for (let di = -rr; di <= rr; di++) {
+      const a = i + di, b = j + dj;
+      if (a >= 0 && b >= 0 && a < GW && b < GH && !blocked[b * GW + a]) return [a, b];
+    }
+    return null;
+  };
+  const path = (ax, az, bx, bz, r = 0.5) => {
+    if (!blocked) buildGrid(r);
+    const s = nearestFree(...cell(ax, az)), g = nearestFree(...cell(bx, bz));
+    if (!s || !g) return null;
+    const N = GW * GH, gs = new Float32Array(N).fill(Infinity), from = new Int32Array(N).fill(-1), closed = new Uint8Array(N);
+    const heap = [], push = (k, f) => { heap.push([f, k]); let c = heap.length - 1; while (c > 0) { const p = (c - 1) >> 1; if (heap[p][0] <= heap[c][0]) break; [heap[p], heap[c]] = [heap[c], heap[p]]; c = p; } };
+    const pop = () => { const top = heap[0], last = heap.pop(); if (heap.length) { heap[0] = last; let c = 0; for (;;) { const l = 2 * c + 1, r2 = l + 1; let m = c; if (l < heap.length && heap[l][0] < heap[m][0]) m = l; if (r2 < heap.length && heap[r2][0] < heap[m][0]) m = r2; if (m === c) break; [heap[m], heap[c]] = [heap[c], heap[m]]; c = m; } } return top[1]; };
+    const sk = s[1] * GW + s[0], gk = g[1] * GW + g[0];
+    const h = (k) => { const dx = Math.abs((k % GW) - g[0]), dz = Math.abs(((k / GW) | 0) - g[1]); return Math.max(dx, dz) + 0.414 * Math.min(dx, dz); };
+    gs[sk] = 0; push(sk, h(sk));
+    let found = false, steps = 0;
+    while (heap.length && steps++ < 20000) {
+      const k = pop(); if (closed[k]) continue; closed[k] = 1;
+      if (k === gk) { found = true; break; }
+      const i = k % GW, j = (k / GW) | 0;
+      for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+        if (!di && !dj) continue;
+        const a = i + di, b = j + dj; if (a < 0 || b < 0 || a >= GW || b >= GH) continue;
+        const n = b * GW + a; if (blocked[n] || closed[n]) continue;
+        if (di && dj && (blocked[j * GW + a] || blocked[b * GW + i])) continue;   // no cutting corners
+        const ng = gs[k] + (di && dj ? 1.414 : 1);
+        if (ng < gs[n]) { gs[n] = ng; from[n] = k; push(n, ng + h(n)); }
+      }
+    }
+    if (!found) return null;
+    const pts = [];
+    for (let k = gk; k !== -1; k = from[k]) pts.push({ x: GX0 + ((k % GW) + 0.5) * G, z: GZ0 + (((k / GW) | 0) + 0.5) * G });
+    pts.reverse();
+    // pull the string: keep only the corners, skipping points it can walk straight past
+    const clear = (p, q) => { const n = Math.ceil(Math.hypot(q.x - p.x, q.z - p.z) / (G * 0.5)); for (let t = 1; t < n; t++) { const [ci, cj] = cell(p.x + (q.x - p.x) * t / n, p.z + (q.z - p.z) * t / n); if (blocked[cj * GW + ci]) return false; } return true; };
+    const out = []; let a = pts[0];
+    for (let i = 1; i < pts.length; i++) if (!clear(a, pts[i])) { a = pts[i - 1]; out.push(a); }
+    out.push(pts[pts.length - 1]);
+    return out;
+  };
   // line of sight: is the straight line from a to b clear of anything tall enough to hide behind?
   // (a crouched player, about 1 m, hides behind anything 0.8 m or taller)
   const canSee = (ax, az, bx, bz) => {
@@ -122,5 +179,5 @@ export function buildWorld(scene) {
     return true;
   };
   const blockAt = (z) => (z > 0 ? 0 : Math.min(BLOCKS, Math.ceil(-z / BLOCK)));
-  return { isSafe, collide, canSee, spots, blockAt, bounds: { x0: -30, x1: 30, z0: -BLOCKS * BLOCK, z1: -2 } };
+  return { isSafe, collide, canSee, path, boxes, spots, blockAt, bounds: { x0: -30, x1: 30, z0: -BLOCKS * BLOCK, z1: -2 } };
 }

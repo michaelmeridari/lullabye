@@ -66,24 +66,35 @@ export function stepLullaby(L, dt, players, noises, opts = {}) {
 
   const go = (mode) => { L.mode = mode; L.t = 0; };
   const moveTo = (tx, tz, speed) => {
-    const dx = tx - L.x, dz = tz - L.z, len = Math.hypot(dx, dz);
-    if (len < 0.05) { L.speed = 0; return true; }
-    let s = Math.min(len, speed * dt);
-    let nx = L.x + dx / len * s, nz = L.z + dz / len * s;
+    const len = Math.hypot(tx - L.x, tz - L.z);
+    if (len < 0.05) { L.speed = 0; L.route = null; return true; }
+    // if it has been blocked, it plans a route round (re-planned now and then, as a chase moves on)
+    if (opts.path && (L.stuck || 0) > 0.3 && (!L.route || L.clock - L.routeAt > 0.6)) {
+      L.route = opts.path(L.x, L.z, tx, tz, R.radius); L.routeAt = L.clock; L.stuck = 0;
+    }
+    if (L.route && L.clock - L.routeAt > 0.6 && opts.path) { L.route = opts.path(L.x, L.z, tx, tz, R.radius); L.routeAt = L.clock; }
+    while (L.route && L.route.length && Math.hypot(L.route[0].x - L.x, L.route[0].z - L.z) < 0.35) L.route.shift();
+    if (L.route && !L.route.length) L.route = null;
+    const gx = L.route ? L.route[0].x : tx, gz = L.route ? L.route[0].z : tz;
+    const dx = gx - L.x, dz = gz - L.z, glen = Math.hypot(dx, dz) || 1e-6;
+    const s = Math.min(glen, speed * dt);
+    let nx = L.x + dx / glen * s, nz = L.z + dz / glen * s;
     if (isSafe(nx, nz)) { L.speed = 0; return true; }   // it never enters town
     if (opts.collide) {
-      // solid things stop it; if one is in the way it steers round, keeping to one side so it doesn't dither
-      [nx, nz] = opts.collide(nx, nz, R.radius);
-      if (Math.hypot(nx - L.x, nz - L.z) < s * 0.5) {
+      [nx, nz] = opts.collide(nx, nz, R.radius);          // solid things stop it
+      if (!L.route && Math.hypot(nx - L.x, nz - L.z) < s * 0.5) {
+        // no route yet: sidestep, keeping to one side so it doesn't dither
         const base = Math.atan2(dx, dz);
         for (const turn of [0.8, 1.4, 2.0]) {
-          const a = base + turn * (L.side || 1);
-          const [ax, az] = opts.collide(L.x + Math.sin(a) * s, L.z + Math.cos(a) * s, R.radius);
+          const ang = base + turn * (L.side || 1);
+          const [ax, az] = opts.collide(L.x + Math.sin(ang) * s, L.z + Math.cos(ang) * s, R.radius);
           if (Math.hypot(ax - L.x, az - L.z) >= s * 0.5) { nx = ax; nz = az; break; }
-          if (turn === 2.0) L.side = -(L.side || 1);   // that side is boxed in: try the other next time
+          if (turn === 2.0) L.side = -(L.side || 1);
         }
       }
-      L.stuck = Math.hypot(nx - L.x, nz - L.z) < s * 0.3 ? (L.stuck || 0) + dt : 0;
+      // stuck means not getting any closer to where it wants to go (sliding about doesn't count)
+      const progress = Math.hypot(gx - L.x, gz - L.z) - Math.hypot(gx - nx, gz - nz);
+      L.stuck = progress < s * 0.3 ? (L.stuck || 0) + dt : 0;
     }
     nx = Math.max(B.x0, Math.min(B.x1, nx)); nz = Math.max(B.z0, Math.min(B.z1 - R.gateBuffer, nz));
     L.x = nx; L.z = nz; L.speed = speed; L.face = Math.atan2(dx, dz);

@@ -267,7 +267,7 @@ function frame() {
   if (net.isHost()) {
     const players = [{ id: net.id, x: me.x, z: me.z, moving, crouch: gait === 'crouch', lit: false, alive: me.alive && me.held !== 'eaten' }];
     for (const r of net.remotes.values()) { const d = net.sample(r); if (d) players.push({ id: r.id, x: d.x, z: d.z, moving: !!d.mv, crouch: !!d.cr, lit: false, alive: d.alive !== false }); }
-    for (const e of stepLullaby(L, dt, players, noises, { isSafe: W.isSafe, canSee: W.canSee, collide: W.collide, bounds: W.bounds })) monsterCall(e);
+    for (const e of stepLullaby(L, dt, players, noises, { isSafe: W.isSafe, canSee: W.canSee, collide: W.collide, path: W.path, bounds: W.bounds })) monsterCall(e);
     monsterView = { x: L.x, z: L.z, face: L.face, mode: L.mode, victim: L.victim, speed: L.speed, tx: L.target?.x, tz: L.target?.z };
     net.sendMonsters(monsterView);
   } else if (remoteMonster) {
@@ -332,4 +332,4 @@ function frame() {
 frame();
 
 // for automated tests only: ?debug exposes the state
-if (new URLSearchParams(location.search).has('debug')) window.__ly = { me, L, M };
+if (new URLSearchParams(location.search).has('debug')) window.__ly = { me, L, M, W };
