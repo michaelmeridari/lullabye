@@ -1,7 +1,7 @@
 // The shambler's rules (js/shambler.js): node --test test/
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createShambler, stepShambler, hitShambler, inSlam, alertPack, separate, createPack, stepPack, SH } from '../js/shambler.js';
+import { createShambler, stepShambler, hitShambler, inSlam, inGrab, alertPack, separate, createPack, stepPack, assignFlanks, shoveShambler, SH } from '../js/shambler.js';
 
 const opts = { isSafe: (x, z) => z > 0.5, bounds: { x0: -30, x1: 30, z0: -70, z1: -2 } };
 const run = (S, secs, players = [], noisesAt = () => []) => {
@@ -117,4 +117,39 @@ test('once hunting, it spots someone standing still further off', () => {
   S.mode = 'chase'; S.target = { id: 'b', x: 0, z: -60 }; S.seenAt = S.clock;
   run(S, 0.1, [still]);
   assert.equal(S.target.id, 'a', 'hunting, it spots you');
+});
+
+test('a grabber grabs only when another is close; alone it swipes', () => {
+  const p = { id: 'a', x: 0, z: -31.3, moving: true, alive: true };
+  const G = createShambler(0, -30); G.grabber = true;
+  run(G, 0.2, [p]);
+  assert.equal(G.mode, 'windup', 'alone: a normal swipe');
+  const G2 = createShambler(0, -30); G2.grabber = true;
+  const mate = createShambler(1.5, -33); mate.mode = 'chase';
+  const ev = [];
+  for (let t = 0; t < 0.8; t += 0.05) ev.push(...stepShambler(G2, 0.05, [p], [], { ...opts, others: [G2, mate] }));
+  assert.ok(ev.some((e) => e.k === 'clutch'), 'with a friend near: it grabs');
+  assert.equal(G2.mode, 'hold');
+  assert.ok(inGrab(ev.find((e) => e.k === 'clutch'), p.x, p.z));
+});
+
+test('hitting a grabber, or breaking free, makes it let go', () => {
+  const G = createShambler(0, -30); G.mode = 'hold';
+  assert.ok(hitShambler(G, 5, false, 'b').some((e) => e.k === 'release'));
+  assert.equal(G.mode, 'stagger');
+  const H = createShambler(0, -30); H.mode = 'hold';
+  shoveShambler(H);
+  assert.equal(H.mode, 'stagger');
+});
+
+test('they fan out round you: the nearest comes straight, the rest to either side', () => {
+  const t = { id: 'a', x: 0, z: -40 };
+  const all = [createShambler(0, -30), createShambler(0.5, -28), createShambler(-0.5, -27)];
+  all.forEach((S) => { S.mode = 'chase'; S.target = { ...t }; });
+  assignFlanks(all);
+  assert.equal(all[0].flank, 0);
+  assert.ok(all[1].flank > 0 && all[2].flank < 0);
+  const p = { id: 'a', x: 0, z: -40, moving: true, alive: true };
+  for (let i = 0; i < 60; i++) for (const S of all) stepShambler(S, 0.05, [p], [], { ...opts, others: all });
+  assert.ok(all[1].x > 1 && all[2].x < -1, 'the flankers went wide: ' + all[1].x.toFixed(1) + ', ' + all[2].x.toFixed(1));
 });

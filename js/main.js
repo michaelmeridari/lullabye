@@ -13,7 +13,7 @@ import { createNet } from './net.js';
 import { createLullaby, stepLullaby, NOISE, RULES, menace } from './lullaby.js';
 import { createAudio } from './audio.js';
 import { createLullabyModel } from './lullaby-model.js';
-import { createShambler, stepShambler, hitShambler, inSlam, alertPack, createPack, stepPack, separate, SH } from './shambler.js';
+import { createShambler, stepShambler, hitShambler, inSlam, inGrab, alertPack, createPack, stepPack, separate, assignFlanks, shoveShambler, SH } from './shambler.js';
 import { createShamblerModel } from './shambler-model.js';
 import { roadX } from './world.js';
 
@@ -86,6 +86,7 @@ $('m-lullaby').checked = enabled.lullaby; $('m-shambler').checked = enabled.sham
 const PACKS = [[-16, 3], [-30, 4], [-45, 4], [-60, 5]].map(([z, n], i) => ({ P: createPack(roadX(z) + (i % 2 ? 7 : -7), z), n }));
 const SHS = [];
 PACKS.forEach(({ P, n }, pi) => { for (let k = 0; k < n; k++) { const a = k * 2.4; SHS.push(createShambler(P.x + Math.cos(a) * 1.6, P.z + Math.sin(a) * 1.6, pi)); } });
+SHS.forEach((S, i) => { S.grabber = i % 3 === 1; });   // about a third of them grab
 const shModels = SHS.map((_, i) => createShamblerModel(scene, i + 1));
 const shView = SHS.map((S) => ({ x: S.x, z: S.z, face: S.face, mode: S.mode, t: 0, hp: S.hp, speed: 0, hitT: 0, hitHeavy: false, moanT: 2 + Math.random() * 10 }));
 let remoteSh = null;
@@ -160,6 +161,14 @@ function onEvent(from, k, d) {
     } else snd('swing', 'swing', 0.6, d);
   }
   else if (k === 'loot' && d) addCache(d.x, d.z, false, d.n);
+  else if (k === 'clutch' && d) {
+    if (me.alive && !me.held && !me.clutch && inGrab(d, me.x, me.z) && !(me.dodge && me.dodge.t < 0.35)) {
+      me.clutch = { i: d.i, t: 0, presses: 0, biteT: SH.biteEvery }; me.atk = null; me.block = false;
+      snd('claw-hit', 'slam', 0.7); kick(0.05, 1); say('Grabbed! Mash Space to break free.', 2);
+    } else snd('swing', 'swing', 0.5, d);
+  }
+  else if (k === 'free' && d && net.isHost()) { const S = SHS[d.i]; if (S) shoveShambler(S); }
+  else if (k === 'release' && d) { if (me.clutch && me.clutch.i === d.i) letGo('A friend knocked it off you.'); }
 }
 const monsterCall = (e) => { net.event(e.k, { id: e.id }); onEvent(net.id, e.k, { id: e.id }); };
 
@@ -174,9 +183,18 @@ function applyHit(i, dmg, heavy, by, px, pz) {
   const S = SHS[i]; if (!S || S.mode === 'dead') return;
   for (const e of hitShambler(S, dmg, heavy, by, px, pz, W.collide)) {
     if (e.k === 'groan') makeNoise(S.x, S.z, SH.groan, by);
+    if (e.k === 'release') shamblerCall({ k: 'release', d: { i } });
     if (e.k === 'die') shamblerCall({ k: 'loot', d: { x: +S.x.toFixed(2), z: +S.z.toFixed(2), n: 2 + (i % 2) } });
   }
   shamblerCall({ k: 'flinch', d: { i, dead: S.mode === 'dead', heavy: !!heavy } });
+}
+
+// being held by a grabber: you can't move or swing; mash Space, or a friend hits it
+function letGo(msg) {
+  if (!me.clutch) return;
+  const i = me.clutch.i; me.clutch = null; me.dodgeCd = 0.3;
+  if (msg) say(msg, 1.5);
+  return i;
 }
 
 // taking damage, and dying of something other than the Lullaby
@@ -204,7 +222,7 @@ function eaten() {
 }
 function respawn() {
   generation++; localStorage.setItem('ly.gen', generation);
-  Object.assign(me, { x: W.spots.spawn.x, z: W.spots.spawn.z, yaw: Math.atan2(W.spots.spawn.x - W.spots.gate.x, W.spots.spawn.z - W.spots.gate.z), pitch: 0, health: 100, hunger: 100, sanity: 100, supplies: 0, food: 0, stones: 3, alive: true, held: null, cause: null, atk: null, block: false, dodge: null });
+  Object.assign(me, { x: W.spots.spawn.x, z: W.spots.spawn.z, yaw: Math.atan2(W.spots.spawn.x - W.spots.gate.x, W.spots.spawn.z - W.spots.gate.z), pitch: 0, health: 100, hunger: 100, sanity: 100, supplies: 0, food: 0, stones: 3, alive: true, held: null, cause: null, atk: null, block: false, dodge: null, clutch: null });
   $('dead').classList.remove('on');
   say(`${me.name} ${roman(generation)} wakes in the shelter.`);
 }
@@ -235,7 +253,7 @@ canvas.addEventListener('mousedown', (e) => {
   if (document.pointerLockElement !== canvas) { canvas.requestPointerLock?.(); return; }
   if (!me.alive || me.held) return;
   if (e.button === 2) { me.block = true; return; }
-  if (e.button === 0 && !me.atk && !me.block) me.atk = { phase: 'charge', t: 0 };
+  if (e.button === 0 && !me.atk && !me.block && !me.clutch) me.atk = { phase: 'charge', t: 0 };
 });
 addEventListener('mouseup', (e) => {
   if (e.button === 2) me.block = false;
@@ -294,6 +312,15 @@ function blood(x, z, heavy) {
 
 // ---------- dodge: a quick step, the way you're moving (else back); a moment where nothing lands ----------
 function dodge() {
+  if (me.clutch) {                                        // struggling
+    me.clutch.presses++; kick(0.01, 0.4);
+    if (me.clutch.presses >= SH.struggle) {
+      const i = letGo('You tear free.'); snd('block-hit', 'block', 0.6);
+      if (net.isHost()) shoveShambler(SHS[i]); else net.event('free', { i });
+      const v = shView[i]; if (v) { const dx = me.x - v.x, dz = me.z - v.z, d = Math.hypot(dx, dz) || 1; [me.x, me.z] = W.collide(me.x + dx / d * 0.8, me.z + dz / d * 0.8, 0.35); }
+    }
+    return;
+  }
   if (!me.alive || me.held || me.dodgeCd > 0) return;
   const f = (keys.has('w') ? 1 : 0) - (keys.has('s') ? 1 : 0), s = (keys.has('d') ? 1 : 0) - (keys.has('a') ? 1 : 0);
   const ff = f || s ? f : -1, len = Math.hypot(ff, s);
@@ -350,7 +377,7 @@ function bloodyPipe(heavy) {
     const m = new THREE.Mesh(new THREE.BoxGeometry(0.03 + Math.random() * 0.03, 0.04 + Math.random() * 0.08, 0.012), smearMat);
     const a = Math.random() * Math.PI * 2;
     m.position.set(Math.cos(a) * 0.027, 0.1 + Math.random() * 0.26, Math.sin(a) * 0.027); m.rotation.y = -a + Math.PI / 2;
-    pipe.add(m); smears.push(m);
+    m.userData.born = performance.now() / 1000; pipe.add(m); smears.push(m);
     if (smears.length > 14) pipe.remove(smears.shift());
   }
 }
@@ -367,6 +394,13 @@ const W0 = { x: 0.32, y: -0.32, z: -0.55, rx: -0.35, ry: 0, rz: -0.35 };
 const wpn = { ...W0 };
 const L0 = (a, b, k) => a + (b - a) * Math.min(1, k);
 function updateWeapon(dt, t) {
+  // blood on the pipe dries off after about 15 s, shrinking away over the last two
+  const now = performance.now() / 1000;
+  for (let i = smears.length - 1; i >= 0; i--) {
+    const sm = smears[i], age = now - sm.userData.born;
+    if (age > 15) { pipe.remove(sm); smears.splice(i, 1); }
+    else if (age > 13) sm.scale.setScalar(Math.max(0.01, (15 - age) / 2));
+  }
   weapon.visible = me.alive && !me.held;
   let g = { ...W0 };
   if (me.block) g = { x: 0.05, y: -0.18, z: -0.5, rx: 0, ry: 0, rz: -1.45 };              // held across you
@@ -446,7 +480,7 @@ function frame() {
 
   // ---- me: move, make noise ----
   let moving = false, gait = 'walk';
-  if (started && me.alive && !me.held) {
+  if (started && me.alive && !me.held && !me.clutch) {
     const f = (keys.has('w') ? 1 : 0) - (keys.has('s') ? 1 : 0), s = (keys.has('d') ? 1 : 0) - (keys.has('a') ? 1 : 0);
     if (f || s) {
       moving = true;
@@ -480,6 +514,19 @@ function frame() {
     } else if (me.atk.t > 1.5) release();               // held too long: it goes anyway
   }
   me.hurtT = Math.max(0, me.hurtT - dt);
+  if (me.clutch) {
+    const c = me.clutch, v = shView[c.i];
+    c.t += dt;
+    if (!me.alive || !v || v.mode === 'dead' || (c.t > 0.4 && v.mode !== 'hold') || c.t > SH.hold + 0.4) letGo(v && v.mode === 'stagger' ? 'It lets go.' : null);
+    else {
+      // pulled in close, facing it, and it gnaws at you
+      const dx = me.x - v.x, dz = me.z - v.z, d = Math.hypot(dx, dz) || 1;
+      me.x += (v.x + dx / d * 1.1 - me.x) * Math.min(1, dt * 8); me.z += (v.z + dz / d * 1.1 - me.z) * Math.min(1, dt * 8);
+      let dy = Math.atan2(dx, dz) - me.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); me.yaw += dy * Math.min(1, dt * 12); me.pitch += (0.08 - me.pitch) * Math.min(1, dt * 8);
+      c.biteT -= dt;
+      if (c.biteT <= 0) { c.biteT = SH.biteEvery; hurt(SH.bite, 'shambler', 0.25); snd('claw-hit', 'hit', 0.45); }
+    }
+  }
 
   // ---- needs: hunger always, sanity by how far out you are ----
   if (me.alive && started) {
@@ -510,14 +557,16 @@ function frame() {
       monsterView = { x: L.x, z: L.z, face: L.face, mode: L.mode, victim: L.victim, speed: L.speed, tx: L.target?.x, tz: L.target?.z, on: 1 };
     } else monsterView = { x: 0, z: -500, face: 0, mode: 'drift', on: 0 };
     if (enabled.shambler) PACKS.forEach(({ P }, pi) => stepPack(P, SHS.filter((S) => S.pack === pi), dt, Math.random, W.bounds, roadX));
-    if (enabled.shambler) separate(SHS, W.collide);
+    if (enabled.shambler) { separate(SHS, W.collide); assignFlanks(SHS); }
+    const shopts = { ...wopts, others: SHS };
     if (enabled.shambler) SHS.forEach((S, i) => {
       const before = S.mode;
-      for (const e of stepShambler(S, dt, players, noises, wopts)) {
+      for (const e of stepShambler(S, dt, players, noises, shopts)) {
         if (e.k === 'slam') shamblerCall({ k: 'slam', d: { i, x: +e.x.toFixed(2), z: +e.z.toFixed(2), face: +e.face.toFixed(3) } });
+        if (e.k === 'clutch') shamblerCall({ k: 'clutch', d: { i, x: +e.x.toFixed(2), z: +e.z.toFixed(2), face: +e.face.toFixed(3) } });
         if (e.k === 'alert') { shamblerCall({ k: 'alert', d: { i } }); alertPack(SHS, S, e.target); }
       }
-      if (S.mode === 'windup' && before !== 'windup') shamblerCall({ k: 'roar', d: { i } });
+      if ((S.mode === 'windup' || S.mode === 'grabwind') && before !== S.mode) shamblerCall({ k: 'roar', d: { i } });
       const v = shView[i]; if (v.mode !== S.mode) v.t = 0;
       Object.assign(v, { x: S.x, z: S.z, face: S.face, mode: S.mode, t: S.t, hp: S.hp, speed: S.speed });
     });
@@ -562,7 +611,7 @@ function frame() {
   }
 
   // ---- held by it: lifted, dropped, eaten ----
-  let camY = me.crouch ? 1.05 : 1.55, shake = me.hurtT * 0.15, roll = 0;
+  let camY = me.crouch ? 1.05 : 1.55, shake = me.hurtT * 0.15 + (me.clutch ? 0.025 : 0), roll = 0;
   if (!me.alive && me.cause && me.cause !== 'lullaby') {   // beaten down: you fall
     me.deadT += dt; const k = Math.min(1, me.deadT / 0.7);
     camY = 1.55 - k * 1.3; roll = k * 1.1;

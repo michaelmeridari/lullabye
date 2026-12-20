@@ -30,6 +30,12 @@ export const SH = {
   knock: 0.35, knockHeavy: 0.9,     // m it is shoved back by a hit
   alertRange: 18,                   // m: its wail reaches the rest of the pack and any others this close
   packSpeed: 0.35,                  // m/s: how fast a pack's roaming centre wanders
+  // grabbers: some of them grab rather than swipe, but only when another is close to make use of it
+  grabWindup: 0.45, grabRange: 1.7, grabArc: 0.6,  // arms thrust straight out: a different tell from the swipe
+  hold: 2.4,                        // s it holds on, unless you break free (mash Space) or a friend hits it
+  struggle: 4,                      // presses of Space to break free
+  bite: 4, biteEvery: 0.6,          // damage while held
+  flankDist: 4, flankFrom: 4.5,     // m: flankers aim this far to the side of you until they're this close
   gateBuffer: 7,                    // m: they stop this far short of town when chasing
   roamBuffer: 16,                   // m: and roam no closer to town than this
   groan: 9,                         // m: the noise it makes when hit
@@ -99,8 +105,18 @@ export function stepShambler(S, dt, players, noises, opts = {}) {
       if (!tp && players.some((q) => q.id === S.target.id && isSafe(q.x, q.z)) || isSafe(S.target.x, S.target.z)) { S.target = null; S.route = null; go('idle'); break; }
       const p = alive.find((q) => q.id === S.target.id);
       const tgt = p && S.clock - S.seenAt < 0.5 ? p : S.target;      // follow them while it senses them
-      if (p && d2(S, p) <= SH.reach && canSee(S.x, S.z, p.x, p.z, 0.8)) { S.face = Math.atan2(p.x - S.x, p.z - S.z); S.speed = 0; go('windup'); break; }
-      moveTo(tgt.x, tgt.z, SH.chaseSpeed);
+      if (p && d2(S, p) <= SH.reach && canSee(S.x, S.z, p.x, p.z, 0.8)) {
+        S.face = Math.atan2(p.x - S.x, p.z - S.z); S.speed = 0;
+        // a grabber only grabs when another of them is close enough to make the most of it
+        const help = (opts.others || []).some((o) => o !== S && o.mode !== 'dead' && o.mode !== 'idle' && Math.hypot(o.x - p.x, o.z - p.z) < 5);
+        go(S.grabber && help ? 'grabwind' : 'windup'); break;
+      }
+      // flanking: unless it's the one coming straight at you, it aims to your side until it's close
+      const fd = Math.hypot(S.x - tgt.x, S.z - tgt.z);
+      if (S.flank && fd > SH.flankFrom) {
+        const a = Math.atan2(S.x - tgt.x, S.z - tgt.z) + S.flank;
+        moveTo(tgt.x + Math.sin(a) * SH.flankDist, tgt.z + Math.cos(a) * SH.flankDist, SH.chaseSpeed);
+      } else moveTo(tgt.x, tgt.z, SH.chaseSpeed);
       break;
     }
     case 'windup': {
@@ -110,6 +126,14 @@ export function stepShambler(S, dt, players, noises, opts = {}) {
       if (S.t >= SH.windup) { ev.push({ k: 'slam', x: S.x, z: S.z, face: S.face }); go('recover'); }
       break;
     }
+    case 'grabwind': {
+      S.speed = 0;
+      const p = S.target && alive.find((q) => q.id === S.target.id);
+      if (p) turnTo(p.x, p.z, 3);
+      if (S.t >= SH.grabWindup) { ev.push({ k: 'clutch', x: S.x, z: S.z, face: S.face }); go('hold'); }
+      break;
+    }
+    case 'hold': S.speed = 0; if (S.t >= SH.hold) go('recover'); break;     // hanging on (or grasping at air)
     case 'recover': S.speed = 0; if (S.t >= SH.recover) go('chase'); break;
     case 'stagger': S.speed = 0; if (S.t >= SH.stagger) go('chase'); break;
   }
@@ -128,9 +152,36 @@ export function hitShambler(S, dmg, heavy, by, fromX, fromZ, collide) {
   }
   S.target = S.target || { id: by, x: S.x, z: S.z }; S.seenAt = S.clock;
   if (S.hp <= 0) { S.hp = 0; S.mode = 'dead'; S.t = 0; S.speed = 0; return [{ k: 'groan', by }, { k: 'die' }]; }
-  if (heavy || S.mode === 'windup') { S.mode = 'stagger'; S.t = 0; }       // any hit breaks its swing
+  if (heavy || S.mode === 'windup' || S.mode === 'grabwind' || S.mode === 'hold') {   // any hit breaks its swing or its grip
+    const freed = S.mode === 'hold'; S.mode = 'stagger'; S.t = 0;
+    if (freed) return [{ k: 'groan', by }, { k: 'release' }];
+  }
   else if (S.mode === 'idle') { S.mode = 'chase'; S.t = 0; }
   return [{ k: 'groan', by }];
+}
+
+// You broke free: it reels back.
+export function shoveShambler(S) { if (S.mode === 'hold') { S.mode = 'stagger'; S.t = 0; } }
+
+// Is a player caught by a grab? Narrower and shorter than the swipe.
+export function inGrab(e, px, pz) {
+  const d = Math.hypot(px - e.x, pz - e.z);
+  if (d > SH.grabRange) return false;
+  let a = Math.atan2(px - e.x, pz - e.z) - e.face; a = Math.atan2(Math.sin(a), Math.cos(a));
+  return Math.abs(a) <= SH.grabArc;
+}
+
+// Surrounding: of those after the same player, the nearest comes straight on, the rest fan out
+// to the sides and round the back, alternating left and right.
+const FLANKS = [0, 1.1, -1.1, 2.1, -2.1, 2.8, -2.8];
+export function assignFlanks(all) {
+  const by = new Map();
+  for (const S of all) if (S.mode === 'chase' && S.target) { if (!by.has(S.target.id)) by.set(S.target.id, []); by.get(S.target.id).push(S); }
+  for (const list of by.values()) {
+    const t = list[0].target;
+    list.sort((a, b) => Math.hypot(a.x - t.x, a.z - t.z) - Math.hypot(b.x - t.x, b.z - t.z));
+    list.forEach((S, i) => { S.flank = FLANKS[i % FLANKS.length]; });
+  }
 }
 
 // Is a player at (px, pz) caught by a slam from (x, z) facing `face`?

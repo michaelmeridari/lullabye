@@ -75,6 +75,14 @@ export function createShamblerModel(scene, seed = 1) {
       } else if (v.mode === 'recover') {               // the swipe rakes down, then it hangs there, open
         const k = ease(v.t / 0.12);
         lean = lean0 - 0.45 + 0.95 * k; armX = -2.75 + 2.6 * k; armZ = 0.47 - 0.4 * k; elbow = -1.1 + 1.0 * k; headX = 0.6; jawOpen = 0.25;
+      } else if (v.mode === 'grabwind') {              // the grab's tell: arms thrust straight out, it lunges in
+        const k = ease(v.t / (SH.grabWindup * 0.8));
+        lean = lean0 + 0.25 * k; armX = -1.55 - 0.1 * k; armZ = 0.05 + 0.25 * k; elbow = 0; headX = 0.1; jawOpen = 0.15 + 0.3 * k;
+        sway = Math.sin(t * 30) * 0.02 * k;
+      } else if (v.mode === 'hold') {                  // clutching, pulling you in, gnawing
+        const k = ease(v.t / 0.15);
+        lean = lean0 + 0.35; armX = -1.45 + 0.15 * k; armZ = 0.3 - 0.45 * k; elbow = -0.5 * k; headX = 0.55 + Math.sin(t * 9) * 0.12;
+        jawOpen = 0.2 + Math.max(0, Math.sin(t * 9)) * 0.35; sway = Math.sin(t * 5) * 0.05;
       } else if (v.mode === 'stagger') {               // knocked back
         const k = 1 - Math.min(1, v.t / SH.stagger);
         lean = lean0 - 0.5 * k; armX = -0.6 + 0.3 * k; armZ = 0.4 * k; headX = -0.4 * k; sway = Math.sin(t * 14) * 0.15 * k;
