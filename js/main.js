@@ -265,7 +265,7 @@ function frame() {
 
   // ---- the Lullaby: the host runs it, everyone else draws it ----
   if (net.isHost()) {
-    const players = [{ id: net.id, x: me.x, z: me.z, moving, crouch: gait === 'crouch', lit: false, alive: me.alive && me.held !== 'eaten' }];
+    const players = [{ id: net.id, x: me.x, z: me.z, moving, crouch: me.crouch, lit: false, alive: me.alive && me.held !== 'eaten' }];
     for (const r of net.remotes.values()) { const d = net.sample(r); if (d) players.push({ id: r.id, x: d.x, z: d.z, moving: !!d.mv, crouch: !!d.cr, lit: false, alive: d.alive !== false }); }
     for (const e of stepLullaby(L, dt, players, noises, { isSafe: W.isSafe, canSee: W.canSee, collide: W.collide, path: W.path, bounds: W.bounds })) monsterCall(e);
     monsterView = { x: L.x, z: L.z, face: L.face, mode: L.mode, victim: L.victim, speed: L.speed, tx: L.target?.x, tz: L.target?.z };
@@ -302,7 +302,7 @@ function frame() {
     m.position.set(d.x, 0, d.z); m.rotation.y = d.yaw; m.visible = d.alive !== false;
     if (m.userData.tagName !== r.name) { m.remove(m.userData.tag); m.userData.tag = nameTag(r.name); m.userData.tag.position.y = 2.3; m.add(m.userData.tag); m.userData.tagName = r.name; }
   }
-  net.sendState({ x: +me.x.toFixed(2), y: 0, z: +me.z.toFixed(2), yaw: +me.yaw.toFixed(3), mv: moving ? 1 : 0, cr: gait === 'crouch' ? 1 : 0, alive: me.alive && me.held !== 'eaten' });
+  net.sendState({ x: +me.x.toFixed(2), y: 0, z: +me.z.toFixed(2), yaw: +me.yaw.toFixed(3), mv: moving ? 1 : 0, cr: me.crouch ? 1 : 0, alive: me.alive && me.held !== 'eaten' });
 
   // ---- camera ----
   camera.position.set(me.x + (Math.random() - 0.5) * shake, camY + (moving ? Math.sin(t * { crouch: 6, walk: 7.5, sprint: 11 }[gait]) * { crouch: 0.006, walk: 0.01, sprint: 0.018 }[gait] : 0) + (Math.random() - 0.5) * shake, me.z);
@@ -325,7 +325,7 @@ function frame() {
     m.visible = true; m.position.set(r.x, 0.05, r.z); m.scale.setScalar(Math.max(0.1, r.r * Math.min(1, r.t * 3)));
   });
   $('debug').style.display = debug ? 'block' : 'none';
-  if (debug) $('debug').textContent = `Lullaby: ${monsterView.mode}  ${md.toFixed(1)} m  ${W.canSee(monsterView.x, monsterView.z, me.x, me.z) ? 'in sight' : 'hidden'}  ${net.isHost() ? '(you run it)' : ''}\nblock ${W.blockAt(me.z)}  ${me.crouch ? 'crouching' : ''}  ${net.online ? 'online, ' + (net.remotes.size + 1) + ' here' : 'offline'}`;
+  if (debug) $('debug').textContent = `Lullaby: ${monsterView.mode}  ${md.toFixed(1)} m  ${W.canSee(monsterView.x, monsterView.z, me.x, me.z, me.crouch ? RULES.coverCrouch : RULES.coverStand) ? 'in sight' : 'hidden'}  ${net.isHost() ? '(you run it)' : ''}\nblock ${W.blockAt(me.z)}  ${me.crouch ? 'crouching' : ''}  ${net.online ? 'online, ' + (net.remotes.size + 1) + ' here' : 'offline'}`;
   if (stats) $('stats').textContent = `${me.name}${generation > 1 ? ' ' + roman(generation) : ''}\nhealth ${me.health | 0}  hunger ${me.hunger | 0}  sanity ${me.sanity | 0}\nfood ${me.food}  supplies ${me.supplies}  (cap ${me.cap})  stones ${me.stones}\ntown food store ${townFood | 0}`;
   renderer.render(scene, camera);
 }

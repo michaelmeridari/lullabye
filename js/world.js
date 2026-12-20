@@ -34,7 +34,7 @@ export function buildWorld(scene) {
   const box = (x, y, z, w, h, d, color = 0x8a8a84, solid = true, name) => {
     const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), grey(color));
     m.position.set(x, y + h / 2, z); scene.add(m);
-    if (solid) boxes.push({ x0: x - w / 2, x1: x + w / 2, z0: z - d / 2, z1: z + d / 2, h: y + h / 2 });
+    if (solid) boxes.push({ x0: x - w / 2, x1: x + w / 2, z0: z - d / 2, z1: z + d / 2, h: y + h });
     if (name) { const l = label(name); l.position.set(x, y + h + 0.8, z); scene.add(l); }
     return m;
   };
@@ -163,11 +163,11 @@ export function buildWorld(scene) {
     return out;
   };
   // line of sight: is the straight line from a to b clear of anything tall enough to hide behind?
-  // (a crouched player, about 1 m, hides behind anything 0.8 m or taller)
-  const canSee = (ax, az, bx, bz) => {
+  // cover must reach minH: 0.8 m hides someone crouching, 1.4 m someone standing
+  const canSee = (ax, az, bx, bz, minH = 0.8) => {
     const dx = bx - ax, dz = bz - az;
     for (const b of boxes) {
-      if (b.h < 0.8) continue;
+      if (b.h < minH) continue;
       let t0 = 0, t1 = 1;
       for (const [p, d, lo, hi] of [[ax, dx, b.x0, b.x1], [az, dz, b.z0, b.z1]]) {
         if (Math.abs(d) < 1e-9) { if (p < lo || p > hi) { t0 = 2; break; } continue; }
