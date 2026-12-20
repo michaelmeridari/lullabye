@@ -90,3 +90,20 @@ test('it keeps back from the gate, and wanders well out', () => {
   for (let i = 0; i < 20000; i++) { stepLullaby(W, 0.05, [], [], { ...opts, rand: r }); maxZ = Math.max(maxZ, W.z); }
   assert.ok(maxZ <= opts.bounds.z1 - RULES.wanderBuffer + 0.5, 'max z ' + maxZ);
 });
+
+test('it cannot see you through a wall', () => {
+  const wall = (ax, az, bx, bz) => !((az - 2) * (bz - 2) < 0);   // a wall along z = 2
+  const L = createLullaby(0, 0);
+  stepLullaby(L, 0.05, [{ id: 'a', x: 0, z: 4, moving: true, alive: true }], [], { ...opts, isSafe: () => false, canSee: wall });
+  assert.equal(L.mode, 'drift');
+  stepLullaby(L, 0.05, [{ id: 'a', x: 0, z: -4, moving: true, alive: true }], [], { ...opts, isSafe: () => false, canSee: wall });
+  assert.equal(L.mode, 'listen');
+});
+
+test('a crouch-walk in the open is only seen close', () => {
+  const L = createLullaby(0, -30);
+  stepLullaby(L, 0.05, [{ id: 'a', x: 0, z: -34.5, moving: true, crouch: true, alive: true }], [], opts);
+  assert.equal(L.mode, 'drift');
+  stepLullaby(L, 0.05, [{ id: 'a', x: 0, z: -32.5, moving: true, crouch: true, alive: true }], [], opts);
+  assert.equal(L.mode, 'listen');
+});

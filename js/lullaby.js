@@ -18,7 +18,9 @@ export const RULES = {
   listenTime: 1.2,          // s it stands still, listening, before it hunts
   searchTime: 20,           // s it circles the spot before it gives up
   loseLockTime: 4,          // s without sensing its target before a lock breaks
-  sight: 6, sightLit: 14,   // m: it only notices movement this close (further if you carry a light)
+  sight: 6,                 // m: it sees you moving within this, if nothing stands between you
+  sightCrouch: 3,           // m: a slow crouch-walk is only seen this close
+  sightLit: 14,             // m: further if you carry a light
   lockSenses: 3, lockWindow: 6,   // sensing the same player this often within this many s locks on
   reach: 1.5,               // m: within this while hunting or locked, it grabs you
   bump: 1.2,                // m: walking into it while it drifts makes it listen
@@ -51,7 +53,9 @@ export function stepLullaby(L, dt, players, noises, opts = {}) {
   const fresh = [];
   // the town is safe: nothing made inside the walls carries to it
   for (const n of noises) if (!isSafe(n.x, n.z) && d2(L, n) <= n.r) fresh.push({ x: n.x, z: n.z, by: n.by, at: L.clock, seen: false });
-  for (const p of alive) if (p.moving && d2(L, p) <= (p.lit ? R.sightLit : R.sight)) fresh.push({ x: p.x, z: p.z, by: p.id, at: L.clock, seen: true });
+  // it sees poorly: only movement, only close, and never through walls, rocks or trees
+  const canSee = opts.canSee || (() => true);
+  for (const p of alive) if (p.moving && d2(L, p) <= (p.lit ? R.sightLit : p.crouch ? R.sightCrouch : R.sight) && canSee(L.x, L.z, p.x, p.z)) fresh.push({ x: p.x, z: p.z, by: p.id, at: L.clock, seen: true });
   L.senses.push(...fresh);
   L.senses = L.senses.filter((s) => L.clock - s.at <= R.lockWindow);
   const last = fresh[fresh.length - 1];

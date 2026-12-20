@@ -4,6 +4,7 @@
 //
 //   const W = buildWorld(scene);
 //   W.isSafe(x, z)        inside the town or the outpost (monsters never go in)
+//   W.canSee(ax, az, bx, bz)  true if nothing tall stands between the two points
 //   W.collide(x, z, r)    pushes a circle of radius r out of the solid boxes: returns [x, z]
 //   W.spots               where things are: spawn, food, shop, shelter, plaque, outpost
 //   W.bounds              the wild's edges, for the monsters' wandering
@@ -32,7 +33,7 @@ export function buildWorld(scene) {
   const box = (x, y, z, w, h, d, color = 0x8a8a84, solid = true, name) => {
     const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), grey(color));
     m.position.set(x, y + h / 2, z); scene.add(m);
-    if (solid) boxes.push({ x0: x - w / 2, x1: x + w / 2, z0: z - d / 2, z1: z + d / 2 });
+    if (solid) boxes.push({ x0: x - w / 2, x1: x + w / 2, z0: z - d / 2, z1: z + d / 2, h: y + h / 2 });
     if (name) { const l = label(name); l.position.set(x, y + h + 0.8, z); scene.add(l); }
     return m;
   };
@@ -83,7 +84,7 @@ export function buildWorld(scene) {
     if (rnd() < 0.55) {
       const t = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.3, 6, 6), grey(0x3c3a36));
       t.position.set(x, 3, z); scene.add(t);
-      boxes.push({ x0: x - 0.3, x1: x + 0.3, z0: z - 0.3, z1: z + 0.3 });
+      boxes.push({ x0: x - 0.3, x1: x + 0.3, z0: z - 0.3, z1: z + 0.3, h: 3 });
     } else box(x, 0, z, 1 + rnd() * 2, 0.6 + rnd() * 1.2, 1 + rnd() * 2, 0x5c5c58);
   }
   box(roadX(-34) - 4.5, 0, -34, 5, 2.2, 0.6, 0x66665f);       // a broken wall near the middle of the road
@@ -104,6 +105,22 @@ export function buildWorld(scene) {
     }
     return [Math.max(-60, Math.min(60, x)), Math.max(-90, Math.min(21, z))];
   };
+  // line of sight: is the straight line from a to b clear of anything tall enough to hide behind?
+  // (a crouched player, about 1 m, hides behind anything 0.8 m or taller)
+  const canSee = (ax, az, bx, bz) => {
+    const dx = bx - ax, dz = bz - az;
+    for (const b of boxes) {
+      if (b.h < 0.8) continue;
+      let t0 = 0, t1 = 1;
+      for (const [p, d, lo, hi] of [[ax, dx, b.x0, b.x1], [az, dz, b.z0, b.z1]]) {
+        if (Math.abs(d) < 1e-9) { if (p < lo || p > hi) { t0 = 2; break; } continue; }
+        let u = (lo - p) / d, v = (hi - p) / d; if (u > v) [u, v] = [v, u];
+        t0 = Math.max(t0, u); t1 = Math.min(t1, v); if (t0 > t1) break;
+      }
+      if (t0 <= t1 && t0 < 1 && t1 > 0) return false;
+    }
+    return true;
+  };
   const blockAt = (z) => (z > 0 ? 0 : Math.min(BLOCKS, Math.ceil(-z / BLOCK)));
-  return { isSafe, collide, spots, blockAt, bounds: { x0: -30, x1: 30, z0: -BLOCKS * BLOCK, z1: -2 } };
+  return { isSafe, collide, canSee, spots, blockAt, bounds: { x0: -30, x1: 30, z0: -BLOCKS * BLOCK, z1: -2 } };
 }
