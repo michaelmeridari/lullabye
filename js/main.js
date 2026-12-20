@@ -564,7 +564,8 @@ function frame() {
       for (const e of stepShambler(S, dt, players, noises, shopts)) {
         if (e.k === 'slam') shamblerCall({ k: 'slam', d: { i, x: +e.x.toFixed(2), z: +e.z.toFixed(2), face: +e.face.toFixed(3) } });
         if (e.k === 'clutch') shamblerCall({ k: 'clutch', d: { i, x: +e.x.toFixed(2), z: +e.z.toFixed(2), face: +e.face.toFixed(3) } });
-        if (e.k === 'alert') { shamblerCall({ k: 'alert', d: { i } }); alertPack(SHS, S, e.target); }
+        // the wail wakes the pack, and carries far enough to bring the Lullaby (to whoever they spotted)
+        if (e.k === 'alert') { shamblerCall({ k: 'alert', d: { i } }); alertPack(SHS, S, e.target); makeNoise(S.x, S.z, NOISE.wail, e.target.id); }
       }
       if ((S.mode === 'windup' || S.mode === 'grabwind') && before !== S.mode) shamblerCall({ k: 'roar', d: { i } });
       const v = shView[i]; if (v.mode !== S.mode) v.t = 0;

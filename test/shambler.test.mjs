@@ -153,3 +153,36 @@ test('they fan out round you: the nearest comes straight, the rest to either sid
   for (let i = 0; i < 60; i++) for (const S of all) stepShambler(S, 0.05, [p], [], { ...opts, others: all });
   assert.ok(all[1].x > 1 && all[2].x < -1, 'the flankers went wide: ' + all[1].x.toFixed(1) + ', ' + all[2].x.toFixed(1));
 });
+
+// a low rock (0.9 m) between x -1 and 1, z -31.2 to -30.8
+const rock = { x0: -1, x1: 1, z0: -31.2, z1: -30.8, h: 0.9 };
+const seeRock = (ax, az, bx, bz, minH = 0.8) => {
+  if (rock.h < minH) return true;
+  const t = (rock.z0 + rock.z1) / 2;
+  if ((az - t) * (bz - t) >= 0) return true;
+  const x = ax + (bx - ax) * (t - az) / (bz - az);
+  return x < rock.x0 || x > rock.x1;
+};
+const collideRock = (x, z, r) => {
+  const cx = Math.max(rock.x0, Math.min(rock.x1, x)), cz = Math.max(rock.z0, Math.min(rock.z1, z)), d = Math.hypot(x - cx, z - cz);
+  if (d >= r) return [x, z];
+  if (d < 1e-6) return [x, z > -31 ? rock.z1 + r : rock.z0 - r];
+  return [cx + (x - cx) / d * r, cz + (z - cz) / d * r];
+};
+
+test('it swipes over a low rock at someone standing behind it', () => {
+  const S = createShambler(0, -30.2);
+  const p = { id: 'a', x: 0, z: -31.6, moving: false, alive: true };
+  const ev = [];
+  for (let t = 0; t < 2; t += 0.05) ev.push(...stepShambler(S, 0.05, [p], [], { ...opts, canSee: seeRock, collide: collideRock }));
+  assert.ok(ev.some((e) => e.k === 'slam'));
+});
+
+test('crouched behind a low rock, it works its way round to you', () => {
+  const S = createShambler(0, -30.2);
+  const p = { id: 'a', x: 0, z: -31.8, moving: false, crouch: true, alive: true };
+  S.mode = 'chase'; S.target = { id: 'a', x: 0, z: -31.8 }; S.seenAt = 0;
+  const ev = [];
+  for (let t = 0; t < 6; t += 0.05) { S.seenAt = S.clock; ev.push(...stepShambler(S, 0.05, [p], [], { ...opts, canSee: seeRock, collide: collideRock })); }
+  assert.ok(ev.some((e) => e.k === 'slam'), 'got round and struck (ended at ' + S.x.toFixed(1) + ', ' + S.z.toFixed(1) + ', ' + S.mode + ')');
+});

@@ -38,7 +38,7 @@ export const SH = {
   flankDist: 4, flankFrom: 4.5,     // m: flankers aim this far to the side of you until they're this close
   gateBuffer: 7,                    // m: they stop this far short of town when chasing
   roamBuffer: 16,                   // m: and roam no closer to town than this
-  groan: 9,                         // m: the noise it makes when hit
+  groan: 22,                        // m: the noise it makes when hit (a fight carries)
 };
 
 export const createShambler = (x, z, pack = 0) => ({ x, z, pack, home: { x, z }, face: Math.PI, hp: SH.hp, mode: 'idle', t: 0, clock: 0, target: null, seenAt: -99, speed: 0, wander: null });
@@ -105,7 +105,9 @@ export function stepShambler(S, dt, players, noises, opts = {}) {
       if (!tp && players.some((q) => q.id === S.target.id && isSafe(q.x, q.z)) || isSafe(S.target.x, S.target.z)) { S.target = null; S.route = null; go('idle'); break; }
       const p = alive.find((q) => q.id === S.target.id);
       const tgt = p && S.clock - S.seenAt < 0.5 ? p : S.target;      // follow them while it senses them
-      if (p && d2(S, p) <= SH.reach && canSee(S.x, S.z, p.x, p.z, 0.8)) {
+      // it reaches over low cover at someone standing; only crouching behind it keeps you out of reach
+      const clear = p && canSee(S.x, S.z, p.x, p.z, p.crouch ? 0.8 : 1.4);
+      if (p && d2(S, p) <= SH.reach && clear) {
         S.face = Math.atan2(p.x - S.x, p.z - S.z); S.speed = 0;
         // a grabber only grabs when another of them is close enough to make the most of it
         const help = (opts.others || []).some((o) => o !== S && o.mode !== 'dead' && o.mode !== 'idle' && Math.hypot(o.x - p.x, o.z - p.z) < 5);
@@ -113,7 +115,13 @@ export function stepShambler(S, dt, players, noises, opts = {}) {
       }
       // flanking: unless it's the one coming straight at you, it aims to your side until it's close
       const fd = Math.hypot(S.x - tgt.x, S.z - tgt.z);
-      if (S.flank && fd > SH.flankFrom) {
+      if (p && fd < 3.5 && !clear) {
+        // close, but something's in the way: work round it, keeping to one side
+        S.circle = S.circle || (S.flank >= 0 ? 1 : -1);
+        if ((S.stuck || 0) > 0.8) { S.circle = -S.circle; S.stuck = 0; }
+        const a = Math.atan2(S.x - tgt.x, S.z - tgt.z) + S.circle * 1.1, r = Math.max(2, fd);
+        moveTo(tgt.x + Math.sin(a) * r, tgt.z + Math.cos(a) * r, SH.chaseSpeed);
+      } else if (S.flank && fd > SH.flankFrom) {
         const a = Math.atan2(S.x - tgt.x, S.z - tgt.z) + S.flank;
         moveTo(tgt.x + Math.sin(a) * SH.flankDist, tgt.z + Math.cos(a) * SH.flankDist, SH.chaseSpeed);
       } else moveTo(tgt.x, tgt.z, SH.chaseSpeed);
