@@ -28,6 +28,10 @@ input,button{font:inherit;font-size:16px;min-height:44px;border-radius:6px;borde
 input{background:#1c1e1c;color:#e4e6df;width:220px}
 button{background:#2a2d2a;color:#e4e6df;cursor:pointer;margin-left:6px}
 button:focus-visible,input:focus-visible{outline:2px solid #e4e6df;outline-offset:2px}
+.mods{border:1px solid #3a3d3a;border-radius:6px;margin:18px auto 0;padding:6px 14px 10px;display:inline-flex;gap:18px;color:#c9ccc4}
+.mods legend{color:#8c9088;font-size:13px;padding:0 6px}
+.mods label{display:flex;align-items:center;gap:6px;cursor:pointer;min-height:32px}
+.mods input{min-height:0;width:16px;height:16px}
 .keys{font-size:13px;color:#8c9088;margin-top:18px;line-height:1.7}
 #deadName{color:#8a1f1c}
 </style>
@@ -40,10 +44,14 @@ button:focus-visible,input:focus-visible{outline:2px solid #e4e6df;outline-offse
   <h1>Lulla<span>bye</span></h1>
   <p>Grey-box test. Headphones on: the song tells you where it is.</p>
   <input id="name" maxlength="24" placeholder="Your name" autocomplete="off"><button id="enter" type="button">Enter</button>
-  <div class="keys">W A S D walk · Shift sprint (loud) · C crouch (quiet)<br>G throw a stone · click swing · E use · N noise rings · Tab stats</div>
+  <fieldset class="mods"><legend>Out in the fog</legend>
+    <label><input type="checkbox" id="m-lullaby" checked> The Lullaby</label>
+    <label><input type="checkbox" id="m-shambler" checked> Shamblers</label>
+  </fieldset>
+  <div class="keys">W A S D walk · Shift sprint (loud) · C crouch (quiet) · G throw a stone · E use<br>Left click attack (hold: heavy) · right click block · Space dodge · hold V zoom<br>N noise rings · Tab stats</div>
 </div></div>
 <div id="dead" class="screen"><div class="card">
-  <h1 style="font-size:40px">It sang you to sleep.</h1>
+  <h1 id="deadTitle" style="font-size:40px">It sang you to sleep.</h1>
   <p><span id="deadName"></span> is on the plaque now.</p>
   <button id="again" type="button">Wake as the next generation</button>
 </div></div>

@@ -108,6 +108,46 @@ export function createAudio() {
     const g = ac.createGain(); g.gain.value = 0.05 + loud * 0.2;
     n.connect(f); f.connect(g); g.connect(sfx); n.start(t);
   };
+  // fight sounds, made on the spot: g is loudness (0..1, less from further off)
+  const noiseBuf = (len) => { const b = ac.createBuffer(1, Math.ceil(ac.sampleRate * len), ac.sampleRate), d = b.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; return b; };
+  A.fx = (kind, g = 1) => {
+    if (!ac || g <= 0.01) return;
+    const t = ac.currentTime, out = ac.createGain(); out.connect(sfx);
+    if (kind === 'swing' || kind === 'heavy') {          // a whoosh: band of noise sweeping down
+      const n = ac.createBufferSource(), f = ac.createBiquadFilter(); n.buffer = noiseBuf(0.3);
+      f.type = 'bandpass'; f.Q.value = 2; f.frequency.setValueAtTime(kind === 'heavy' ? 900 : 1500, t); f.frequency.exponentialRampToValueAtTime(300, t + 0.25);
+      out.gain.setValueAtTime(0.0001, t); out.gain.exponentialRampToValueAtTime(0.35 * g, t + 0.06); out.gain.exponentialRampToValueAtTime(0.0001, t + 0.28);
+      n.connect(f); f.connect(out); n.start(t);
+    } else if (kind === 'hit' || kind === 'slam') {      // a body blow: a low thump and a short crack
+      const o = ac.createOscillator(), og = ac.createGain(); o.type = 'sine';
+      o.frequency.setValueAtTime(kind === 'slam' ? 90 : 140, t); o.frequency.exponentialRampToValueAtTime(40, t + 0.2);
+      og.gain.setValueAtTime((kind === 'slam' ? 1.2 : 0.8) * g, t); og.gain.exponentialRampToValueAtTime(0.0001, t + 0.3);
+      o.connect(og); og.connect(out); o.start(t); o.stop(t + 0.35);
+      const n = ac.createBufferSource(), f = ac.createBiquadFilter(); n.buffer = noiseBuf(0.08); f.type = 'lowpass'; f.frequency.value = kind === 'slam' ? 700 : 1800;
+      const ng = ac.createGain(); ng.gain.setValueAtTime(0.5 * g, t); ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.08);
+      n.connect(f); f.connect(ng); ng.connect(out); n.start(t);
+      out.gain.value = 1;
+    } else if (kind === 'block') {                       // wood and metal taking it
+      const o = ac.createOscillator(); o.type = 'square'; o.frequency.setValueAtTime(320, t); o.frequency.exponentialRampToValueAtTime(180, t + 0.12);
+      const f = ac.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 1200;
+      out.gain.setValueAtTime(0.3 * g, t); out.gain.exponentialRampToValueAtTime(0.0001, t + 0.15);
+      o.connect(f); f.connect(out); o.start(t); o.stop(t + 0.2);
+    } else if (kind === 'groan' || kind === 'die') {     // a deep, wet groan, pitch sagging
+      const o = ac.createOscillator(), o2 = ac.createOscillator(), f = ac.createBiquadFilter(), len = kind === 'die' ? 1.6 : 0.7;
+      o.type = 'sawtooth'; o2.type = 'sawtooth';
+      o.frequency.setValueAtTime(95 + Math.random() * 20, t); o.frequency.exponentialRampToValueAtTime(55, t + len);
+      o2.frequency.setValueAtTime(101 + Math.random() * 20, t); o2.frequency.exponentialRampToValueAtTime(52, t + len);
+      f.type = 'bandpass'; f.Q.value = 3; f.frequency.setValueAtTime(500, t); f.frequency.linearRampToValueAtTime(280, t + len);
+      out.gain.setValueAtTime(0.0001, t); out.gain.exponentialRampToValueAtTime(0.45 * g, t + 0.08); out.gain.exponentialRampToValueAtTime(0.0001, t + len);
+      o.connect(f); o2.connect(f); f.connect(out); o.start(t); o2.start(t); o.stop(t + len + 0.05); o2.stop(t + len + 0.05);
+    } else if (kind === 'roar') {                        // the wind-up: a rising, throaty bellow (the tell, by ear)
+      const o = ac.createOscillator(), f = ac.createBiquadFilter(); o.type = 'sawtooth';
+      o.frequency.setValueAtTime(70, t); o.frequency.exponentialRampToValueAtTime(130, t + 0.8);
+      f.type = 'lowpass'; f.frequency.setValueAtTime(300, t); f.frequency.linearRampToValueAtTime(900, t + 0.8);
+      out.gain.setValueAtTime(0.0001, t); out.gain.exponentialRampToValueAtTime(0.4 * g, t + 0.3); out.gain.exponentialRampToValueAtTime(0.0001, t + 0.9);
+      o.connect(f); f.connect(out); o.start(t); o.stop(t + 0.95);
+    }
+  };
   A.stop = () => clearInterval(sched);
   return A;
 }

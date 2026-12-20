@@ -3,15 +3,19 @@
 // whether the Lullaby's rules (js/lullaby.js) are scary and fair, with noise as the core.
 //
 // Controls: click to capture the mouse. W A S D walk, Shift sprints (loud), C crouches (quiet),
-// G throws a stone (a noise where it lands), click swings (loud), E uses what's in front of you
-// (food store, shop, plaque, a cache on the ground). N shows the noise rings and the monster's
-// mind (debug), Tab your stats.
+// G throws a stone (a noise where it lands), E uses what's in front of you (food store, shop,
+// plaque, a cache on the ground). Left click attacks (tap: quick, hold: heavy), right click blocks,
+// Space dodges (the way you're moving, else back), hold V to zoom. N shows the noise rings and the
+// monsters' minds (debug), Tab your stats. The title screen picks which monsters are out there.
 import * as THREE from 'three';
 import { buildWorld } from './world.js';
 import { createNet } from './net.js';
 import { createLullaby, stepLullaby, NOISE, RULES, menace } from './lullaby.js';
 import { createAudio } from './audio.js';
 import { createLullabyModel } from './lullaby-model.js';
+import { createShambler, stepShambler, hitShambler, inSlam, SH } from './shambler.js';
+import { createShamblerModel } from './shambler-model.js';
+import { roadX } from './world.js';
 
 // ---------- renderer: PS1, 240 lines, chunky pixels, heavy fog ----------
 const canvas = document.getElementById('view');
@@ -36,7 +40,8 @@ const say = (text, secs = 3) => { const m = $('msg'); m.textContent = text; m.cl
 const me = {
   x: W.spots.spawn.x, z: W.spots.spawn.z, yaw: Math.atan2(W.spots.spawn.x - W.spots.gate.x, W.spots.spawn.z - W.spots.gate.z), pitch: 0, name: 'Wanderer',
   health: 100, hunger: 100, sanity: 100, supplies: 0, food: 0, stones: 3, cap: 10,
-  alive: true, crouch: false, held: null, heldT: 0, stepT: 0, swingT: 0, muttT: 0, deadT: 0,
+  alive: true, crouch: false, held: null, heldT: 0, stepT: 0, muttT: 0, deadT: 0, cause: null,
+  atk: null, block: false, dodge: null, dodgeCd: 0, hurtT: 0,
 };
 let generation = Number(localStorage.getItem('ly.gen') || 1);
 const roman = (n) => ['', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'][n] || String(n);
@@ -49,7 +54,7 @@ const net = createNet({
     if (k === 'food') { if (a !== null) townFood = a; else if (b === 'eat') townFood = Math.max(0, townFood - c); else townFood = Math.min(100, townFood + c); }
     else if (k === 'plaque') plaque = a || [];
     else if (k === 'died-offline') plaque.push({ name: a, at: Date.now() });
-    else if (k === 'monsters' && !net.isHost()) remoteMonster = a;
+    else if (k === 'monsters' && !net.isHost() && a) { remoteMonster = a.l || null; remoteSh = a.s || []; }
     else if (k === 'ev') onEvent(a, b, c);
     else if (k === 'join') say(`${b} came through the gate.`);
     else if (k === 'bye') removeRemote(a);
@@ -71,6 +76,18 @@ const makeNoise = (x, z, r, by = net.id, send = true) => {
 const L = createLullaby(W.spots.gate.x, -30);
 let remoteMonster = null;
 const M = createLullabyModel(scene);
+
+// which monsters are out there: picked on the title screen (the host's choice is the one that counts)
+const enabled = { lullaby: true, shambler: true };
+try { Object.assign(enabled, JSON.parse(localStorage.getItem('ly.mods') || '{}')); } catch {}
+$('m-lullaby').checked = enabled.lullaby; $('m-shambler').checked = enabled.shambler;
+
+// ---------- shamblers: one or two per block, along the road ----------
+const SHS = [-16, -24, -33, -44, -52, -63].map((z, i) => createShambler(roadX(z) + (i % 2 ? 5 : -5), z));
+const shModels = SHS.map(() => createShamblerModel(scene));
+const shView = SHS.map((S) => ({ x: S.x, z: S.z, face: S.face, mode: S.mode, t: 0, hp: S.hp, speed: 0, hitT: 0 }));
+let remoteSh = null;
+const shamblerCall = (e) => { net.event(e.k, e.d); onEvent(net.id, e.k, e.d); };
 
 // who it turns towards: its victim, else whoever is nearest (me or another player)
 function lookTarget() {
@@ -105,13 +122,16 @@ const removeRemote = (id) => { const m = remoteMeshes.get(id); if (m) { scene.re
 
 // ---------- caches on the road: food (pale) and supplies (blue-grey), deeper is richer ----------
 const caches = [];
+function addCache(x, z, food, n) {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.35, 0.4), new THREE.MeshLambertMaterial({ color: food ? 0xc8b88a : 0x7d8a98 }));
+  m.position.set(x, 0.18, z); scene.add(m);
+  caches.push({ m, x, z, food, n, taken: false });
+}
 {
   let s = 5; const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
   for (let i = 0; i < 26; i++) {
     const z = -4 - rnd() * 66, x = Math.sin(-z / 14) * 6 + (rnd() - 0.5) * 18, food = rnd() < 0.5;
-    const m = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.35, 0.4), new THREE.MeshLambertMaterial({ color: food ? 0xc8b88a : 0x7d8a98 }));
-    m.position.set(x, 0.18, z); scene.add(m);
-    caches.push({ m, x, z, food, n: 1 + Math.floor(-z / 25), taken: false });
+    addCache(x, z, food, 1 + Math.floor(-z / 25));
   }
 }
 
@@ -126,22 +146,59 @@ function onEvent(from, k, d) {
     else { const dd = Math.hypot(me.x - monsterView.x, me.z - monsterView.z); if (dd < 25) A.eaten(Math.max(0.15, 1 - dd / 25)); }
   }
   else if (k === 'cache' && d) { const c = caches[d.i]; if (c) { c.taken = true; c.m.visible = false; } }
+  else if (k === 'hit' && d && net.isHost()) applyHit(d.i, d.dmg, d.heavy, from);
+  else if (k === 'flinch' && d) { const v = shView[d.i]; if (v) { v.hitT = 0.25; A.fx(d.dead ? 'die' : 'groan', near(v, 30)); } }
+  else if (k === 'roar' && d) { const v = shView[d.i]; if (v) A.fx('roar', near(v, 25)); }
+  else if (k === 'slam' && d) {
+    A.fx('slam', near(d, 25));
+    if (me.alive && !me.held && inSlam(d, me.x, me.z)) {
+      if (me.dodge && me.dodge.t < 0.35) say('Dodged.', 1);
+      else if (me.block) { A.fx('block'); hurt(SH.damage * SH.blocked, 'shambler', 0.25); }
+      else hurt(SH.damage, 'shambler', 0.5);
+    }
+  }
+  else if (k === 'loot' && d) addCache(d.x, d.z, false, d.n);
 }
 const monsterCall = (e) => { net.event(e.k, { id: e.id }); onEvent(net.id, e.k, { id: e.id }); };
+
+const near = (p, range) => Math.max(0, 1 - Math.hypot(me.x - p.x, me.z - p.z) / range);   // loudness by distance
+
+// the host applies hits (its own and those sent by others): the shambler groans, which is loud
+function applyHit(i, dmg, heavy, by) {
+  const S = SHS[i]; if (!S || S.mode === 'dead') return;
+  for (const e of hitShambler(S, dmg, heavy, by)) {
+    if (e.k === 'groan') makeNoise(S.x, S.z, SH.groan, by);
+    if (e.k === 'die') shamblerCall({ k: 'loot', d: { x: +S.x.toFixed(2), z: +S.z.toFixed(2), n: 2 + (i % 2) } });
+  }
+  shamblerCall({ k: 'flinch', d: { i, dead: S.mode === 'dead' } });
+}
+
+// taking damage, and dying of something other than the Lullaby
+const DEATHS = { lullaby: 'It sang you to sleep.', shambler: 'Beaten down in the fog.', hunger: 'You starved.' };
+function hurt(n, cause, shake) {
+  if (!me.alive) return;
+  me.health -= n; me.hurtT = shake;
+  if (me.health <= 0) { me.health = 0; die(cause); }
+}
+function die(cause) {
+  if (!me.alive && cause !== 'lullaby') return;
+  me.alive = false; me.cause = cause; me.deadT = 0; me.atk = null; me.block = false;
+  const fullName = `${me.name}${generation > 1 ? ' ' + roman(generation) : ''}`;
+  net.died(fullName);
+  setTimeout(() => { $('deadTitle').textContent = DEATHS[cause] || 'You died.'; $('dead').classList.add('on'); $('deadName').textContent = fullName; }, cause === 'lullaby' ? 600 : 1400);
+}
 
 // ---------- being grabbed, dropped, eaten ----------
 function grabbed() { me.held = 'lift'; me.heldT = 0; say('', 0.1); }
 function dropped() { me.held = 'fall'; me.heldT = 0; me.health = Math.max(5, me.health - 40); say('It dropped you. Run.'); }
 function eaten() {
-  me.held = 'eaten'; me.heldT = 0; me.alive = false;
+  me.held = 'eaten'; me.heldT = 0;
   A.eaten();
-  const fullName = `${me.name}${generation > 1 ? ' ' + roman(generation) : ''}`;
-  net.died(fullName);
-  setTimeout(() => { $('dead').classList.add('on'); $('deadName').textContent = fullName; }, 600);
+  die('lullaby');
 }
 function respawn() {
   generation++; localStorage.setItem('ly.gen', generation);
-  Object.assign(me, { x: W.spots.spawn.x, z: W.spots.spawn.z, yaw: Math.atan2(W.spots.spawn.x - W.spots.gate.x, W.spots.spawn.z - W.spots.gate.z), pitch: 0, health: 100, hunger: 100, sanity: 100, supplies: 0, food: 0, stones: 3, alive: true, held: null });
+  Object.assign(me, { x: W.spots.spawn.x, z: W.spots.spawn.z, yaw: Math.atan2(W.spots.spawn.x - W.spots.gate.x, W.spots.spawn.z - W.spots.gate.z), pitch: 0, health: 100, hunger: 100, sanity: 100, supplies: 0, food: 0, stones: 3, alive: true, held: null, cause: null, atk: null, block: false, dodge: null });
   $('dead').classList.remove('on');
   say(`${me.name} ${roman(generation)} wakes in the shelter.`);
 }
@@ -159,6 +216,7 @@ addEventListener('keydown', (e) => {
   if (k === 'n') debug = !debug;
   if (k === 'e') use();
   if (k === 'g') throwStone();
+  if (k === ' ') { e.preventDefault(); dodge(); }
 });
 addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
 addEventListener('blur', () => keys.clear());
@@ -166,10 +224,52 @@ addEventListener('mousemove', (e) => {
   if (document.pointerLockElement !== canvas || me.held) return;
   me.yaw -= e.movementX * 0.0025; me.pitch = Math.max(-1.3, Math.min(1.3, me.pitch - e.movementY * 0.0025));
 });
-canvas.addEventListener('mousedown', () => {
+canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+canvas.addEventListener('mousedown', (e) => {
   if (document.pointerLockElement !== canvas) { canvas.requestPointerLock?.(); return; }
-  if (me.alive && !me.held && me.swingT <= 0) { me.swingT = 0.5; makeNoise(me.x, me.z, NOISE.melee); A.step(1); }
+  if (!me.alive || me.held) return;
+  if (e.button === 2) { me.block = true; return; }
+  if (e.button === 0 && !me.atk && !me.block) me.atk = { phase: 'charge', t: 0 };
 });
+addEventListener('mouseup', (e) => {
+  if (e.button === 2) me.block = false;
+  if (e.button === 0 && me.atk && me.atk.phase === 'charge') release();
+});
+
+// ---------- melee: tap for a quick swing, hold for a heavy one ----------
+const ATK = { light: { dmg: 25, hitAt: 0.14, len: 0.45, noise: 6 }, heavy: { dmg: 50, hitAt: 0.22, len: 0.75, noise: 9 }, heavyHold: 0.35, reach: 2.4, arc: 0.85 };
+function release() {
+  const heavy = me.atk.t >= ATK.heavyHold;
+  me.atk = { phase: 'swing', t: 0, heavy, done: false };
+  A.fx(heavy ? 'heavy' : 'swing');
+}
+function strike() {
+  const a = me.atk, w = a.heavy ? ATK.heavy : ATK.light;
+  makeNoise(me.x, me.z, w.noise);                       // swinging is never quiet
+  let best = -1, bd = Infinity;
+  shView.forEach((v, i) => {
+    if (!enabled.shambler || v.mode === 'dead') return;
+    const d = Math.hypot(v.x - me.x, v.z - me.z); if (d > ATK.reach + SH.radius) return;
+    let ang = Math.atan2(v.x - me.x, v.z - me.z) - Math.atan2(-Math.sin(me.yaw), -Math.cos(me.yaw)); ang = Math.atan2(Math.sin(ang), Math.cos(ang));
+    if (Math.abs(ang) < ATK.arc && d < bd) { bd = d; best = i; }
+  });
+  if (best < 0) return;
+  A.fx('hit'); makeNoise(me.x, me.z, NOISE.melee);
+  if (net.isHost()) applyHit(best, w.dmg, a.heavy, net.id);
+  else net.event('hit', { i: best, dmg: w.dmg, heavy: a.heavy });
+  shView[best].hitT = 0.25;
+}
+
+// ---------- dodge: a quick step, the way you're moving (else back); a moment where nothing lands ----------
+function dodge() {
+  if (!me.alive || me.held || me.dodgeCd > 0) return;
+  const f = (keys.has('w') ? 1 : 0) - (keys.has('s') ? 1 : 0), s = (keys.has('d') ? 1 : 0) - (keys.has('a') ? 1 : 0);
+  const ff = f || s ? f : -1, len = Math.hypot(ff, s);
+  const fx = -Math.sin(me.yaw), fz = -Math.cos(me.yaw), rx = Math.cos(me.yaw), rz = -Math.sin(me.yaw);
+  me.dodge = { t: 0, dx: (fx * ff + rx * s) / len, dz: (fz * ff + rz * s) / len };
+  me.dodgeCd = 0.9; me.atk = null;
+  makeNoise(me.x, me.z, NOISE.walk); A.step(0.6);
+}
 
 function throwStone() {
   if (!me.alive || me.held) return;
@@ -207,15 +307,49 @@ function use() {
   if (near(W.spots.plaque, 2.6)) { say(plaque.length ? 'Fallen: ' + plaque.slice(-6).map((p) => p.name).join(', ') : 'The plaque is blank. For now.', 5); }
 }
 
+// ---------- the weapon in your hands: a length of pipe ----------
+scene.add(camera);
+const weapon = new THREE.Group(); camera.add(weapon);
+{
+  const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.03, 0.75, 6), new THREE.MeshLambertMaterial({ color: 0x5e5a54 }));
+  pipe.position.y = 0.3; weapon.add(pipe);
+  const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.18, 6), new THREE.MeshLambertMaterial({ color: 0x2a2622 }));
+  grip.position.y = -0.02; weapon.add(grip);
+  const hand = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.1, 0.1), new THREE.MeshLambertMaterial({ color: 0x8a7a68 }));
+  hand.position.y = -0.03; weapon.add(hand);
+}
+weapon.position.set(0.32, -0.32, -0.55);
+const W0 = { x: 0.32, y: -0.32, z: -0.55, rx: -0.35, ry: 0, rz: -0.35 };
+const wpn = { ...W0 };
+function updateWeapon(dt, t) {
+  weapon.visible = me.alive && !me.held;
+  let g = { ...W0 };
+  if (me.block) g = { x: 0.05, y: -0.18, z: -0.5, rx: 0, ry: 0, rz: -1.45 };              // held across you
+  else if (me.atk && me.atk.phase === 'charge') {
+    const k = Math.min(1, me.atk.t / ATK.heavyHold);                                       // pulled back over the shoulder
+    g = { x: 0.32 + 0.08 * k, y: -0.32 + 0.22 * k, z: -0.55 + 0.15 * k, rx: -0.35 + 0.9 * k, ry: 0, rz: -0.35 - 0.4 * k };
+    g.x += Math.sin(t * 40) * 0.004 * k;
+  } else if (me.atk && me.atk.phase === 'swing') {
+    const w = me.atk.heavy ? ATK.heavy : ATK.light, k = Math.min(1, me.atk.t / w.hitAt), back = Math.max(0, (me.atk.t - w.hitAt) / (w.len - w.hitAt));
+    g = { x: 0.3 - 0.55 * k + 0.55 * back, y: -0.12 - 0.25 * k + 0.05 * back, z: -0.6, rx: 0.5 - 1.6 * k + 1.25 * back, ry: 0, rz: -0.8 + 1.4 * k - 0.95 * back };
+  }
+  const bob = Math.sin(t * 7.5) * 0.008 * (keys.size ? 1 : 0.2);
+  const s = Math.min(1, dt * (me.atk && me.atk.phase === 'swing' ? 30 : 14));
+  for (const k of Object.keys(wpn)) wpn[k] += (g[k] - wpn[k]) * s;
+  weapon.position.set(wpn.x, wpn.y + bob, wpn.z); weapon.rotation.set(wpn.rx, wpn.ry, wpn.rz);
+}
+
 // ---------- start ----------
 let started = false;
 $('enter').addEventListener('click', () => {
   me.name = ($('name').value || 'Wanderer').trim().slice(0, 24);
+  enabled.lullaby = $('m-lullaby').checked; enabled.shambler = $('m-shambler').checked;
+  try { localStorage.setItem('ly.mods', JSON.stringify(enabled)); } catch {}
   net.name = me.name;
   started = true;
   $('title').classList.add('gone');
   A.start(); net.connect(); canvas.requestPointerLock?.();
-  say('Gather food and supplies on the road. Keep quiet. Listen for the song.', 5);
+  say(enabled.lullaby ? 'Gather food and supplies on the road. Keep quiet. Listen for the song.' : 'Gather food and supplies on the road. Keep quiet.', 5);
 });
 
 // ---------- the loop ----------
@@ -236,19 +370,36 @@ function frame() {
     if (f || s) {
       moving = true;
       gait = keys.has('shift') ? 'sprint' : me.crouch ? 'crouch' : 'walk';
-      const speed = { crouch: 1.0, walk: 1.6, sprint: 4.0 }[gait] * (me.health < 30 ? 0.7 : 1) * (me.hunger < 15 ? 0.8 : 1);
+      if (me.block && gait === 'sprint') gait = 'walk';
+      const speed = { crouch: 1.0, walk: 1.6, sprint: 4.0 }[gait] * (me.health < 30 ? 0.7 : 1) * (me.hunger < 15 ? 0.8 : 1) * (me.block || me.atk ? 0.55 : 1);
       const len = Math.hypot(f, s), fx = -Math.sin(me.yaw), fz = -Math.cos(me.yaw), rx = Math.cos(me.yaw), rz = -Math.sin(me.yaw);
       [me.x, me.z] = W.collide(me.x + (fx * f + rx * s) / len * speed * dt, me.z + (fz * f + rz * s) / len * speed * dt, 0.35);
       me.stepT -= dt * { crouch: 1.3, walk: 1.8, sprint: 3.2 }[gait];
       if (me.stepT <= 0) { me.stepT = 1; makeNoise(me.x, me.z, NOISE[gait]); A.step(gait === 'sprint' ? 1 : gait === 'walk' ? 0.4 : 0.1); }
     }
   }
-  me.swingT -= dt;
+  // dodging: 3 m in a quarter of a second
+  me.dodgeCd -= dt;
+  if (me.dodge) {
+    me.dodge.t += dt;
+    if (me.dodge.t < 0.25 && me.alive && !me.held) [me.x, me.z] = W.collide(me.x + me.dodge.dx * 12 * dt, me.z + me.dodge.dz * 12 * dt, 0.35);
+    if (me.dodge.t > 0.45) me.dodge = null;
+  }
+  // attacking
+  if (me.atk) {
+    me.atk.t += dt;
+    if (me.atk.phase === 'swing') {
+      const w = me.atk.heavy ? ATK.heavy : ATK.light;
+      if (!me.atk.done && me.atk.t >= w.hitAt) { me.atk.done = true; strike(); }
+      if (me.atk.t >= w.len) me.atk = null;
+    } else if (me.atk.t > 1.5) release();               // held too long: it goes anyway
+  }
+  me.hurtT = Math.max(0, me.hurtT - dt);
 
   // ---- needs: hunger always, sanity by how far out you are ----
   if (me.alive && started) {
     me.hunger = Math.max(0, me.hunger - dt * 0.12);
-    if (me.hunger <= 0) me.health = Math.max(0, me.health - dt * 0.5);
+    if (me.hunger <= 0) hurt(dt * 0.5, 'hunger', 0);
     const block = W.blockAt(me.z);
     me.sanity = W.isSafe(me.x, me.z) ? Math.min(100, me.sanity + dt * 3) : Math.max(0, me.sanity - dt * 0.12 * block);
     // low sanity makes you louder: muttering (concept doc, Insanity meter)
@@ -264,23 +415,55 @@ function frame() {
   }
 
   // ---- the Lullaby: the host runs it, everyone else draws it ----
+  let players = null;
   if (net.isHost()) {
-    const players = [{ id: net.id, x: me.x, z: me.z, moving, crouch: me.crouch, lit: false, alive: me.alive && me.held !== 'eaten' }];
+    players = [{ id: net.id, x: me.x, z: me.z, moving, crouch: me.crouch, lit: false, alive: me.alive && me.held !== 'eaten' }];
     for (const r of net.remotes.values()) { const d = net.sample(r); if (d) players.push({ id: r.id, x: d.x, z: d.z, moving: !!d.mv, crouch: !!d.cr, lit: false, alive: d.alive !== false }); }
-    for (const e of stepLullaby(L, dt, players, noises, { isSafe: W.isSafe, canSee: W.canSee, collide: W.collide, path: W.path, bounds: W.bounds })) monsterCall(e);
-    monsterView = { x: L.x, z: L.z, face: L.face, mode: L.mode, victim: L.victim, speed: L.speed, tx: L.target?.x, tz: L.target?.z };
-    net.sendMonsters(monsterView);
-  } else if (remoteMonster) {
-    const k = Math.min(1, dt * 8);
-    monsterView = { ...remoteMonster, x: monsterView.x + (remoteMonster.x - monsterView.x) * k, z: monsterView.z + (remoteMonster.z - monsterView.z) * k };
+    const wopts = { isSafe: W.isSafe, canSee: W.canSee, collide: W.collide, path: W.path, bounds: W.bounds };
+    if (enabled.lullaby) {
+      for (const e of stepLullaby(L, dt, players, noises, wopts)) monsterCall(e);
+      monsterView = { x: L.x, z: L.z, face: L.face, mode: L.mode, victim: L.victim, speed: L.speed, tx: L.target?.x, tz: L.target?.z, on: 1 };
+    } else monsterView = { x: 0, z: -500, face: 0, mode: 'drift', on: 0 };
+    if (enabled.shambler) SHS.forEach((S, i) => {
+      const before = S.mode;
+      for (const e of stepShambler(S, dt, players, noises, wopts)) if (e.k === 'slam') shamblerCall({ k: 'slam', d: { i, x: +e.x.toFixed(2), z: +e.z.toFixed(2), face: +e.face.toFixed(3) } });
+      if (S.mode === 'windup' && before !== 'windup') shamblerCall({ k: 'roar', d: { i } });
+      const v = shView[i]; if (v.mode !== S.mode) v.t = 0;
+      Object.assign(v, { x: S.x, z: S.z, face: S.face, mode: S.mode, t: S.t, hp: S.hp, speed: S.speed });
+    });
+    net.sendMonsters({ l: enabled.lullaby ? monsterView : null, s: enabled.shambler ? SHS.map((S) => [+S.x.toFixed(2), +S.z.toFixed(2), +S.face.toFixed(2), S.mode, S.hp, +S.speed.toFixed(2)]) : [] });
+  } else {
+    if (remoteMonster) {
+      const k = Math.min(1, dt * 8);
+      monsterView = { ...remoteMonster, x: monsterView.x + (remoteMonster.x - monsterView.x) * k, z: monsterView.z + (remoteMonster.z - monsterView.z) * k };
+    } else monsterView = { x: 0, z: -500, face: 0, mode: 'drift', on: 0 };
+    shView.forEach((v, i) => {
+      const r = remoteSh && remoteSh[i];
+      if (!r) { v.mode = 'gone'; return; }
+      const k = Math.min(1, dt * 8);
+      v.x += (r[0] - v.x) * k; v.z += (r[1] - v.z) * k; v.face = r[2];
+      if (v.mode !== r[3]) { v.mode = r[3]; v.t = 0; } else v.t += dt;
+      v.hp = r[4]; v.speed = r[5];
+    });
   }
+  M.group.visible = !!monsterView.on || monsterView.on === undefined;
+  shView.forEach((v, i) => {
+    v.hitT = Math.max(0, v.hitT - dt);
+    const on = net.isHost() ? enabled.shambler : v.mode !== 'gone';
+    shModels[i].group.visible = on;
+    if (on) shModels[i].update(dt, t, v);
+  });
   noises.length = 0;
   const md = Math.hypot(me.x - monsterView.x, me.z - monsterView.z);
   M.update(dt, t, { ...monsterView, dist: md, look: lookTarget() });
   if (M.attack && M.attack.t > 2.35 && !M.attack.screeched) { M.attack.screeched = true; if (md < 25) A.screech(Math.max(0.2, 1 - md / 25)); }
 
   // ---- held by it: lifted, dropped, eaten ----
-  let camY = me.crouch ? 1.05 : 1.55, shake = 0;
+  let camY = me.crouch ? 1.05 : 1.55, shake = me.hurtT * 0.15, roll = 0;
+  if (!me.alive && me.cause && me.cause !== 'lullaby') {   // beaten down: you fall
+    me.deadT += dt; const k = Math.min(1, me.deadT / 0.7);
+    camY = 1.55 - k * 1.3; roll = k * 1.1;
+  }
   if (me.held) {
     me.heldT += dt;
     const a = M.attack || { lift: me.held === 'eaten' ? 1 : 0, bite: 1, lunge: 0 };
@@ -309,6 +492,11 @@ function frame() {
   target.set(me.x - Math.sin(me.yaw) * Math.cos(me.pitch), camY + Math.sin(me.pitch), me.z - Math.cos(me.yaw) * Math.cos(me.pitch));
   if (me.held === 'lift' || me.held === 'eaten') { M.faceWorld(faceW); target.lerp(faceW, Math.min(1, me.heldT / 0.4)); }
   camera.lookAt(target);
+  if (roll) camera.rotateZ(roll);
+  // zoom: hold V
+  const fov = keys.has('v') && me.alive && !me.held ? 30 : 62;
+  if (Math.abs(camera.fov - fov) > 0.1) { camera.fov += (fov - camera.fov) * Math.min(1, dt * 10); camera.updateProjectionMatrix(); }
+  updateWeapon(dt, t);
 
   // ---- sound ----
   const fwd = target.clone().sub(camera.position);
@@ -325,11 +513,13 @@ function frame() {
     m.visible = true; m.position.set(r.x, 0.05, r.z); m.scale.setScalar(Math.max(0.1, r.r * Math.min(1, r.t * 3)));
   });
   $('debug').style.display = debug ? 'block' : 'none';
-  if (debug) $('debug').textContent = `Lullaby: ${monsterView.mode}  ${md.toFixed(1)} m  ${W.canSee(monsterView.x, monsterView.z, me.x, me.z, me.crouch ? RULES.coverCrouch : RULES.coverStand) ? 'in sight' : 'hidden'}  ${net.isHost() ? '(you run it)' : ''}\nblock ${W.blockAt(me.z)}  ${me.crouch ? 'crouching' : ''}  ${net.online ? 'online, ' + (net.remotes.size + 1) + ' here' : 'offline'}`;
+  let nearSh = null, nsd = Infinity;
+  shView.forEach((v) => { const d = Math.hypot(v.x - me.x, v.z - me.z); if (v.mode !== 'gone' && v.mode !== 'dead' && d < nsd) { nsd = d; nearSh = v; } });
+  if (debug) $('debug').textContent = (enabled.shambler && nearSh ? `Shambler: ${nearSh.mode}  ${nsd.toFixed(1)} m  hp ${nearSh.hp | 0}\n` : '') + (monsterView.on === 0 ? 'Lullaby: off' : `Lullaby: ${monsterView.mode}  ${md.toFixed(1)} m  ${W.canSee(monsterView.x, monsterView.z, me.x, me.z, me.crouch ? RULES.coverCrouch : RULES.coverStand) ? 'in sight' : 'hidden'}`) + `  ${net.isHost() ? '(you run them)' : ''}\nblock ${W.blockAt(me.z)}  ${me.crouch ? 'crouching' : ''}  ${net.online ? 'online, ' + (net.remotes.size + 1) + ' here' : 'offline'}`;
   if (stats) $('stats').textContent = `${me.name}${generation > 1 ? ' ' + roman(generation) : ''}\nhealth ${me.health | 0}  hunger ${me.hunger | 0}  sanity ${me.sanity | 0}\nfood ${me.food}  supplies ${me.supplies}  (cap ${me.cap})  stones ${me.stones}\ntown food store ${townFood | 0}`;
   renderer.render(scene, camera);
 }
 frame();
 
 // for automated tests only: ?debug exposes the state
-if (new URLSearchParams(location.search).has('debug')) window.__ly = { me, L, M, W };
+if (new URLSearchParams(location.search).has('debug')) window.__ly = { me, L, M, W, SHS, shView, enabled };
