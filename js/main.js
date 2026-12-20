@@ -260,7 +260,12 @@ function strike() {
     let ang = Math.atan2(v.x - me.x, v.z - me.z) - Math.atan2(-Math.sin(me.yaw), -Math.cos(me.yaw)); ang = Math.atan2(Math.sin(ang), Math.cos(ang));
     if (Math.abs(ang) < ATK.arc && d < bd) { bd = d; best = i; }
   });
-  if (best < 0) return;
+  if (best < 0) {                                        // a miss: the swing carries on through, and costs a moment
+    a.result = 'miss'; a.len = w.len + (a.heavy ? 0.22 : 0.14);
+    kick(0.012, a.heavy ? 1.1 : 0.7); camKick.yaw += a.heavy ? 0.05 : 0.03;
+    return;
+  }
+  a.result = 'hit'; a.hitT = 0; bloodyPipe(a.heavy);
   const v = shView[best];
   snd(a.heavy ? 'hit-heavy' : 'hit-pipe', 'hit', 1);
   makeNoise(me.x, me.z, NOISE.melee);
@@ -274,7 +279,7 @@ function strike() {
 
 // ---------- weight: hit-stop, camera kicks, blood ----------
 let hitStop = 0, lean = 0;
-const camKick = { pitch: 0, roll: 0 };
+const camKick = { pitch: 0, roll: 0, yaw: 0 };
 function kick(pitch, roll) { camKick.pitch += pitch; camKick.roll += (Math.random() < 0.5 ? -1 : 1) * roll * 0.04; }
 const gore = [];
 const goreMat = new THREE.MeshLambertMaterial({ color: 0x4a0c08 });
@@ -337,8 +342,20 @@ function use() {
 // ---------- the weapon in your hands: a length of pipe ----------
 scene.add(camera);
 const weapon = new THREE.Group(); camera.add(weapon);
+let pipe = null;
+const smears = [], smearMat = new THREE.MeshLambertMaterial({ color: 0x3d0a07 });
+// each hit leaves a smear on the business end of the pipe; old ones give way to new
+function bloodyPipe(heavy) {
+  for (let i = 0; i < (heavy ? 3 : 2); i++) {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(0.03 + Math.random() * 0.03, 0.04 + Math.random() * 0.08, 0.012), smearMat);
+    const a = Math.random() * Math.PI * 2;
+    m.position.set(Math.cos(a) * 0.027, 0.1 + Math.random() * 0.26, Math.sin(a) * 0.027); m.rotation.y = -a + Math.PI / 2;
+    pipe.add(m); smears.push(m);
+    if (smears.length > 14) pipe.remove(smears.shift());
+  }
+}
 {
-  const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.03, 0.75, 6), new THREE.MeshLambertMaterial({ color: 0x5e5a54 }));
+  pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.03, 0.75, 6), new THREE.MeshLambertMaterial({ color: 0x5e5a54 }));
   pipe.position.y = 0.3; weapon.add(pipe);
   const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.18, 6), new THREE.MeshLambertMaterial({ color: 0x2a2622 }));
   grip.position.y = -0.02; weapon.add(grip);
@@ -348,6 +365,7 @@ const weapon = new THREE.Group(); camera.add(weapon);
 weapon.position.set(0.32, -0.32, -0.55);
 const W0 = { x: 0.32, y: -0.32, z: -0.55, rx: -0.35, ry: 0, rz: -0.35 };
 const wpn = { ...W0 };
+const L0 = (a, b, k) => a + (b - a) * Math.min(1, k);
 function updateWeapon(dt, t) {
   weapon.visible = me.alive && !me.held;
   let g = { ...W0 };
@@ -357,11 +375,24 @@ function updateWeapon(dt, t) {
     g = { x: 0.32 + 0.08 * k, y: -0.32 + 0.22 * k, z: -0.55 + 0.15 * k, rx: -0.35 + 0.9 * k, ry: 0, rz: -0.35 - 0.4 * k };
     g.x += Math.sin(t * 40) * 0.004 * k;
   } else if (me.atk && me.atk.phase === 'swing') {
-    const w = me.atk.heavy ? ATK.heavy : ATK.light, k = Math.min(1, me.atk.t / w.hitAt), back = Math.max(0, (me.atk.t - w.hitAt) / (w.len - w.hitAt));
-    g = { x: 0.3 - 0.55 * k + 0.55 * back, y: -0.12 - 0.25 * k + 0.05 * back, z: -0.6, rx: 0.5 - 1.6 * k + 1.25 * back, ry: 0, rz: -0.8 + 1.4 * k - 0.95 * back };
+    const a = me.atk, w = a.heavy ? ATK.heavy : ATK.light, k = Math.min(1, a.t / w.hitAt), after = a.t - w.hitAt;
+    // the moment of impact (k = 1), then what happens after depends on whether it connected
+    g = { x: 0.3 - 0.55 * k, y: -0.12 - 0.25 * k, z: -0.6, rx: 0.5 - 1.6 * k, ry: 0, rz: -0.8 + 1.4 * k };
+    if (after > 0 && a.result === 'miss') {
+      // nothing there: it carries on through, further across and down, then you haul it back
+      const over = Math.min(1, after / 0.11), len = (a.len || w.len) - w.hitAt, back = Math.max(0, (after - 0.11) / (len - 0.11));
+      g = { x: -0.25 - 0.3 * over, y: -0.37 - 0.15 * over, z: -0.6 + 0.05 * over, rx: -1.1 - 0.6 * over, ry: 0, rz: 0.6 + 0.5 * over };
+      if (back > 0) g = { x: L0(-0.55, W0.x, back), y: L0(-0.52, W0.y, back), z: -0.55, rx: L0(-1.7, W0.rx, back), ry: 0, rz: L0(1.1, W0.rz, back) };
+    } else if (after > 0 && a.result === 'hit') {
+      // it connects: the pipe stops dead, jolts back and shudders in your hand
+      const stop = Math.min(1, after / 0.09), back = Math.max(0, (after - 0.09) / (w.len - w.hitAt - 0.09));
+      const jolt = Math.exp(-after * 18), shud = Math.sin(after * 70) * 0.02 * Math.exp(-after * 10);
+      g = { x: 0.3 - 0.55 + 0.06 * jolt * stop + shud, y: -0.37 + 0.05 * jolt + shud, z: -0.6 + 0.06 * jolt, rx: -1.1 + 0.25 * jolt, ry: 0, rz: 0.6 - 0.2 * jolt };
+      if (back > 0) g = { x: L0(g.x, W0.x, back), y: L0(g.y, W0.y, back), z: L0(g.z, W0.z, back), rx: L0(g.rx, W0.rx, back), ry: 0, rz: L0(g.rz, W0.rz, back) };
+    }
   }
   const bob = Math.sin(t * 7.5) * 0.008 * (keys.size ? 1 : 0.2);
-  const s = Math.min(1, dt * (me.atk && me.atk.phase === 'swing' ? 30 : 14));
+  const s = Math.min(1, dt * (me.atk && me.atk.phase === 'swing' ? 45 : 14));
   for (const k of Object.keys(wpn)) wpn[k] += (g[k] - wpn[k]) * s;
   weapon.position.set(wpn.x, wpn.y + bob, wpn.z); weapon.rotation.set(wpn.rx, wpn.ry, wpn.rz);
 }
@@ -445,7 +476,7 @@ function frame() {
         const lunge = (me.atk.heavy ? 2.2 : 1.2) * dt;
         [me.x, me.z] = W.collide(me.x - Math.sin(me.yaw) * lunge, me.z - Math.cos(me.yaw) * lunge, 0.35);
       }
-      if (me.atk.t >= w.len) me.atk = null;
+      if (me.atk.t >= (me.atk.len || w.len)) me.atk = null;
     } else if (me.atk.t > 1.5) release();               // held too long: it goes anyway
   }
   me.hurtT = Math.max(0, me.hurtT - dt);
@@ -575,7 +606,8 @@ function frame() {
   if (me.held === 'lift' || me.held === 'eaten') { M.faceWorld(faceW); target.lerp(faceW, Math.min(1, me.heldT / 0.4)); }
   camera.lookAt(target);
   camKick.pitch *= Math.exp(-rawDt * 14); camKick.roll *= Math.exp(-rawDt * 10);
-  camera.rotateX(camKick.pitch); roll += camKick.roll;
+  camKick.yaw *= Math.exp(-rawDt * 7);
+  camera.rotateY(camKick.yaw); camera.rotateX(camKick.pitch); roll += camKick.roll;
   if (roll) camera.rotateZ(roll);
   // zoom: hold V
   const fov = keys.has('v') && me.alive && !me.held ? 30 : 62;
