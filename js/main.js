@@ -305,7 +305,7 @@ function frame() {
   net.sendState({ x: +me.x.toFixed(2), y: 0, z: +me.z.toFixed(2), yaw: +me.yaw.toFixed(3), mv: moving ? 1 : 0, cr: gait === 'crouch' ? 1 : 0, alive: me.alive && me.held !== 'eaten' });
 
   // ---- camera ----
-  camera.position.set(me.x + (Math.random() - 0.5) * shake, camY + (moving ? Math.sin(t * 9) * 0.03 : 0) + (Math.random() - 0.5) * shake, me.z);
+  camera.position.set(me.x + (Math.random() - 0.5) * shake, camY + (moving ? Math.sin(t * { crouch: 6, walk: 7.5, sprint: 11 }[gait]) * { crouch: 0.006, walk: 0.01, sprint: 0.018 }[gait] : 0) + (Math.random() - 0.5) * shake, me.z);
   target.set(me.x - Math.sin(me.yaw) * Math.cos(me.pitch), camY + Math.sin(me.pitch), me.z - Math.cos(me.yaw) * Math.cos(me.pitch));
   if (me.held === 'lift' || me.held === 'eaten') { M.faceWorld(faceW); target.lerp(faceW, Math.min(1, me.heldT / 0.4)); }
   camera.lookAt(target);

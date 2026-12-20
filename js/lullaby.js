@@ -18,9 +18,9 @@ export const RULES = {
   listenTime: 1.2,          // s it stands still, listening, before it hunts
   searchTime: 20,           // s it circles the spot before it gives up
   loseLockTime: 4,          // s without sensing its target before a lock breaks
-  sight: 10,                // m: it sees you moving within this, if nothing stands between you
-  sightCrouch: 5,           // m: a slow crouch-walk is only seen this close
-  sightLit: 14,             // m: further if you carry a light
+  sight: 14,                // m: it sees you moving within this, if nothing stands between you
+  sightCrouch: 7,           // m: a slow crouch-walk is only seen this close
+  sightLit: 20,             // m: further if you carry a light
   lockSenses: 3, lockWindow: 6,   // sensing the same player this often within this many s locks on
   reach: 1.5,               // m: within this while hunting or locked, it grabs you
   bump: 1.2,
@@ -69,7 +69,20 @@ export function stepLullaby(L, dt, players, noises, opts = {}) {
     let s = Math.min(len, speed * dt);
     let nx = L.x + dx / len * s, nz = L.z + dz / len * s;
     if (isSafe(nx, nz)) { L.speed = 0; return true; }   // it never enters town
-    if (opts.collide) [nx, nz] = opts.collide(nx, nz, R.radius);          // solid things stop it (it slides round them)
+    if (opts.collide) {
+      // solid things stop it; if one is in the way it steers round, keeping to one side so it doesn't dither
+      [nx, nz] = opts.collide(nx, nz, R.radius);
+      if (Math.hypot(nx - L.x, nz - L.z) < s * 0.5) {
+        const base = Math.atan2(dx, dz);
+        for (const turn of [0.8, 1.4, 2.0]) {
+          const a = base + turn * (L.side || 1);
+          const [ax, az] = opts.collide(L.x + Math.sin(a) * s, L.z + Math.cos(a) * s, R.radius);
+          if (Math.hypot(ax - L.x, az - L.z) >= s * 0.5) { nx = ax; nz = az; break; }
+          if (turn === 2.0) L.side = -(L.side || 1);   // that side is boxed in: try the other next time
+        }
+      }
+      L.stuck = Math.hypot(nx - L.x, nz - L.z) < s * 0.3 ? (L.stuck || 0) + dt : 0;
+    }
     nx = Math.max(B.x0, Math.min(B.x1, nx)); nz = Math.max(B.z0, Math.min(B.z1 - R.gateBuffer, nz));
     L.x = nx; L.z = nz; L.speed = speed; L.face = Math.atan2(dx, dz);
     return len - s < 0.3;
@@ -91,7 +104,8 @@ export function stepLullaby(L, dt, players, noises, opts = {}) {
 
   switch (L.mode) {
     case 'drift': {
-      if (!L.wander || moveTo(L.wander.x, L.wander.z, R.driftSpeed)) {
+      if (!L.wander || moveTo(L.wander.x, L.wander.z, R.driftSpeed) || L.stuck > 2) {
+        L.stuck = 0;
         L.wander = { x: B.x0 + rand() * (B.x1 - B.x0), z: B.z0 + rand() * (B.z1 - R.wanderBuffer - B.z0) };
       }
       const bumped = alive.find((p) => d2(L, p) <= R.bump);

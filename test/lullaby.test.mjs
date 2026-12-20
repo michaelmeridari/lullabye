@@ -102,9 +102,9 @@ test('it cannot see you through a wall', () => {
 
 test('a crouch-walk in the open is only seen close', () => {
   const L = createLullaby(0, -30);
-  stepLullaby(L, 0.05, [{ id: 'a', x: 0, z: -35.5, moving: true, crouch: true, alive: true }], [], opts);
+  stepLullaby(L, 0.05, [{ id: 'a', x: 0, z: -37.5, moving: true, crouch: true, alive: true }], [], opts);
   assert.equal(L.mode, 'drift');
-  stepLullaby(L, 0.05, [{ id: 'a', x: 0, z: -34.5, moving: true, crouch: true, alive: true }], [], opts);
+  stepLullaby(L, 0.05, [{ id: 'a', x: 0, z: -36.5, moving: true, crouch: true, alive: true }], [], opts);
   assert.equal(L.mode, 'listen');
 });
 
@@ -121,4 +121,19 @@ test('it cannot grab you through a wall, and walls stop it', () => {
   assert.ok(ev.some((e) => e.k === 'grab'), 'grabs with no wall');
   assert.equal(ev2.length, 0, 'no grab through the wall');
   assert.ok(L2.z >= -30.9, 'the wall stopped it');
+});
+
+test('it walks round a tree in its way rather than getting stuck', () => {
+  const tree = { x0: -0.4, x1: 0.4, z0: -35.4, z1: -34.6 };   // a trunk between it and where it's going
+  const collide = (x, z, r) => {
+    const cx = Math.max(tree.x0, Math.min(tree.x1, x)), cz = Math.max(tree.z0, Math.min(tree.z1, z));
+    const d = Math.hypot(x - cx, z - cz);
+    if (d >= r) return [x, z];
+    if (d < 1e-6) return [x + r, z];
+    return [cx + (x - cx) / d * r, cz + (z - cz) / d * r];
+  };
+  const L = createLullaby(0, -30);
+  L.mode = 'hunt'; L.target = { x: 0, z: -40 };
+  for (let t = 0; t < 8; t += 0.05) stepLullaby(L, 0.05, [], [], { ...opts, collide });
+  assert.ok(L.z < -37, 'got past the tree, at z ' + L.z.toFixed(2));
 });
