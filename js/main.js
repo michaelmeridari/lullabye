@@ -3,7 +3,7 @@
 // whether the Lullaby's rules (js/lullaby.js) are scary and fair, with noise as the core.
 //
 // Controls: click to capture the mouse. W A S D walk, Shift sprints (loud), C crouches (quiet),
-// G throws a stone (a noise where it lands), E uses what's in front of you (food store, shop,
+// G throws a stone (a noise where it lands), Q / E peek round corners (your body stays hidden), F uses what's in front of you (food store, shop,
 // plaque, a cache on the ground). Left click attacks (tap: quick, hold: heavy), right click blocks,
 // Space dodges (the way you're moving, else back), hold V to zoom. N shows the noise rings and the
 // monsters' minds (debug), Tab your stats. The title screen picks which monsters are out there.
@@ -218,7 +218,7 @@ addEventListener('keydown', (e) => {
   keys.add(k);
   if (k === 'c') me.crouch = !me.crouch;
   if (k === 'n') debug = !debug;
-  if (k === 'e') use();
+  if (k === 'f') use();
   if (k === 'g') throwStone();
   if (k === ' ') { e.preventDefault(); dodge(); }
 });
@@ -271,7 +271,7 @@ function strike() {
 }
 
 // ---------- weight: hit-stop, camera kicks, blood ----------
-let hitStop = 0;
+let hitStop = 0, lean = 0;
 const camKick = { pitch: 0, roll: 0 };
 function kick(pitch, roll) { camKick.pitch += pitch; camKick.roll += (Math.random() < 0.5 ? -1 : 1) * roll * 0.04; }
 const gore = [];
@@ -558,8 +558,18 @@ function frame() {
   net.sendState({ x: +me.x.toFixed(2), y: 0, z: +me.z.toFixed(2), yaw: +me.yaw.toFixed(3), mv: moving ? 1 : 0, cr: me.crouch ? 1 : 0, alive: me.alive && me.held !== 'eaten' });
 
   // ---- camera ----
-  camera.position.set(me.x + (Math.random() - 0.5) * shake, camY + (moving ? Math.sin(t * { crouch: 6, walk: 7.5, sprint: 11 }[gait]) * { crouch: 0.006, walk: 0.01, sprint: 0.018 }[gait] : 0) + (Math.random() - 0.5) * shake, me.z);
-  target.set(me.x - Math.sin(me.yaw) * Math.cos(me.pitch), camY + Math.sin(me.pitch), me.z - Math.cos(me.yaw) * Math.cos(me.pitch));
+  // peeking: hold Q or E. Only your head leans out; your body (what monsters see) stays put.
+  const wantLean = me.alive && !me.held && !me.atk ? (keys.has('e') ? 1 : 0) - (keys.has('q') ? 1 : 0) : 0;
+  lean += (wantLean - lean) * Math.min(1, rawDt * 9);
+  let lx = Math.cos(me.yaw) * 0.5 * lean, lz = -Math.sin(me.yaw) * 0.5 * lean;
+  for (let k = 1; k >= 0; k -= 0.1) {                       // don't lean your head into a wall
+    const [cx, cz] = W.collide(me.x + lx * k, me.z + lz * k, 0.12);
+    if (Math.hypot(cx - (me.x + lx * k), cz - (me.z + lz * k)) < 1e-4) { lx *= k; lz *= k; break; }
+    if (k <= 0.05) { lx = 0; lz = 0; }
+  }
+  roll -= lean * 0.16;
+  camera.position.set(me.x + lx + (Math.random() - 0.5) * shake, camY + (moving ? Math.sin(t * { crouch: 6, walk: 7.5, sprint: 11 }[gait]) * { crouch: 0.006, walk: 0.01, sprint: 0.018 }[gait] : 0) + (Math.random() - 0.5) * shake, me.z + lz);
+  target.set(me.x + lx - Math.sin(me.yaw) * Math.cos(me.pitch), camY + Math.sin(me.pitch), me.z + lz - Math.cos(me.yaw) * Math.cos(me.pitch));
   if (me.held === 'lift' || me.held === 'eaten') { M.faceWorld(faceW); target.lerp(faceW, Math.min(1, me.heldT / 0.4)); }
   camera.lookAt(target);
   camKick.pitch *= Math.exp(-rawDt * 14); camKick.roll *= Math.exp(-rawDt * 10);
