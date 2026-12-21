@@ -10,7 +10,7 @@
 //     and the memorial plaque (the names of the dead). Both are kept in storage.
 // Events (noises, grabs, deaths) are relayed as they come: 'ev'.
 //
-// Messages, client to room:  hello {name}, s {d}, m {d} (host only), ev {k, d},
+// Messages, client to room:  hello {name}, s {d}, m {d} (host only), ev {k, d}, away {away},
 //                            food {op: 'eat' | 'donate', n}, died {name}
 // Room to client:            welcome {id, now, host, players, food, plaque}, join {id, name},
 //                            bye {id}, s {id, d}, m {d}, ev {id, k, d}, host {id}, food {n},
@@ -61,7 +61,12 @@ export class Town extends DurableObject {
   }
 
   live() { return this.ctx.getWebSockets().map((w) => [w, w.deserializeAttachment()]).filter(([, a]) => a && a.joined); }
-  host() { const l = this.live().sort((a, b) => a[1].at - b[1].at); return l.length ? l[0][1].id : null; }
+  // the host: whoever has been here longest, among those actually playing (a hidden tab's game is paused by the
+  // browser, so it can't run the monsters); if everyone is away, the longest-here anyway
+  host() {
+    const l = this.live().sort((a, b) => a[1].at - b[1].at), here = l.filter(([, a]) => !a.away);
+    return (here[0] || l[0] || [])[1]?.id ?? null;
+  }
   send(ws, msg) { try { ws.send(typeof msg === 'string' ? msg : JSON.stringify(msg)); } catch (e) { /* closing */ } }
   broadcast(msg, except) {
     const text = JSON.stringify(msg);
@@ -98,6 +103,13 @@ export class Town extends DurableObject {
       case 'm':        // monsters: only the host's word counts
         if (me.id === this.host() && m.d) this.broadcast({ t: 'm', d: m.d }, ws);
         break;
+      case 'away': {   // their tab was hidden (or shown again): the host may change
+        const before = this.host();
+        me.away = !!m.away; ws.serializeAttachment(me);
+        const after = this.host();
+        if (after !== before) this.broadcast({ t: 'host', id: after });
+        break;
+      }
       case 'ev':
         if (typeof m.k === 'string' && m.k.length < 24) this.broadcast({ t: 'ev', id: me.id, k: m.k, d: m.d ?? null }, ws);
         break;

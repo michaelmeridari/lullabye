@@ -67,6 +67,21 @@ const net = createNet({
 });
 let townFood = 60, plaque = [];
 
+// ---------- taking over as host: the monsters carry on from where everyone last saw them ----------
+let wasHost = false;
+function takeOver() {
+  const now = net.isHost();
+  if (now && !wasHost && started) {
+    shView.forEach((v, i) => {
+      const S = SHS[i]; if (!S || v.mode === 'gone') return;
+      Object.assign(S, { x: v.x, z: v.z, y: v.y || 0, face: v.face, hp: v.hp, mode: v.mode === 'dead' ? 'dead' : 'idle', t: 0, target: null, route: null, stuck: 0 });
+    });
+    if (monsterView && monsterView.on !== 0) Object.assign(L, { x: monsterView.x, z: monsterView.z, face: monsterView.face || 0, mode: 'drift', t: 0, target: null, victim: null, lockId: null, route: null, wander: null });
+    say('You\'re running the monsters now.', 2);
+  }
+  wasHost = now;
+}
+
 // ---------- noises ----------
 const noises = [];            // this step's, for the host's Lullaby
 const rings = [];             // for the debug view
@@ -1140,6 +1155,7 @@ let seeThings = false, squeeze = 1;   // at the very bottom of your sanity, your
 let monsterView = { x: L.x, z: L.z, face: 0, mode: 'drift', victim: null };
 
 function frame() {
+  if (net.isHost() !== wasHost) takeOver();
   const rawDt = Math.min(clock.getDelta(), 0.05), t = clock.elapsedTime;
   requestAnimationFrame(frame);
   const dt = hitStop > 0 ? rawDt * 0.08 : rawDt;

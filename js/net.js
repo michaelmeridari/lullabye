@@ -33,7 +33,7 @@ export function createNet({ town = 'start', name = 'Wanderer', on = () => {} } =
     if (offline) return;
     const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
     ws = new WebSocket(`${proto}//${location.host}/ws?town=${encodeURIComponent(town)}`);
-    ws.onopen = () => { retry = 1; send({ t: 'hello', name: net.name }); };
+    ws.onopen = () => { retry = 1; send({ t: 'hello', name: net.name }); if (document.hidden) send({ t: 'away', away: true }); };
     ws.onmessage = (e) => {
       let m; try { m = JSON.parse(e.data); } catch (err) { return; }
       const now = performance.now() / 1000;
@@ -79,6 +79,8 @@ export function createNet({ town = 'start', name = 'Wanderer', on = () => {} } =
     lastM = now; send({ t: 'm', d });
   };
   net.event = (k, d) => send({ t: 'ev', k, d });
+  // a hidden tab is paused by the browser: say so, so someone who's playing runs the monsters
+  document.addEventListener('visibilitychange', () => send({ t: 'away', away: document.hidden }));
   net.food = (op, n) => { if (net.online) send({ t: 'food', op, n }); else on('food', null, op, n); };
   net.died = (n) => { if (net.online) send({ t: 'died', name: n }); else on('died-offline', n); };
 
