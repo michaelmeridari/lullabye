@@ -178,10 +178,10 @@ test('they fan out round you: the nearest comes straight, the rest to either sid
   assert.ok(all[1].x > 1 && all[2].x < -1, 'the flankers went wide: ' + all[1].x.toFixed(1) + ', ' + all[2].x.toFixed(1));
 });
 
-// a low rock (0.9 m) between x -1 and 1, z -31.2 to -30.8
-const rock = { x0: -1, x1: 1, z0: -31.2, z1: -30.8, h: 0.9 };
-const seeRock = (ax, az, bx, bz, minH = 0.8) => {
-  if (rock.h < minH) return true;
+// a low rock (1.2 m) between x -1 and 1, z -31.2 to -30.8
+const rock = { x0: -1, x1: 1, z0: -31.2, z1: -30.8, h: 1.2 };
+const seeRock = (ax, az, bx, bz, hb = 1, ha = hb) => {
+  if (rock.h < Math.min(ha, hb)) return true;
   const t = (rock.z0 + rock.z1) / 2;
   if ((az - t) * (bz - t) >= 0) return true;
   const x = ax + (bx - ax) * (t - az) / (bz - az);

@@ -22,8 +22,8 @@ export const RULES = {
   loseLockTime: 4,          // s without sensing its target before a lock breaks
   sight: 17,                // m: it sees you moving within this, if nothing stands between you
   sightCrouch: 10,          // m: a slow crouch-walk is only seen this close
-  coverCrouch: 0.8,         // m: cover this tall hides you crouching
-  coverStand: 1.4,          // m: and this tall standing up
+  eye: 2.5,                 // m: her eyes are high up: she looks over things that would hide you from a person
+  headStand: 1.6, headCrouch: 1.0,   // m: where your head is, standing and crouched (sight is checked eyes to head)
   sightLit: 27,             // m: further if you carry a light
   lockSenses: 3, lockWindow: 6,   // sensing the same player this often within this many s locks on
   reach: 1.5,               // m: within this while hunting or locked, it grabs you
@@ -32,7 +32,7 @@ export const RULES = {
   huntTime: 15,             // s: a hunt that gets nowhere (a wall in the way) turns into a search              // m: its body, for bumping into walls                // m: walking into it while it drifts makes it listen
   grabTime: 2.2,            // s it holds you up before it eats you
   rescueWindow: 2.0,
-  gateBuffer: 6,             // m: it comes no closer to town than this (the gate lamps keep it back)
+  gateBuffer: 0,             // m: the gate itself is the line: anything after you can follow you right up to it
   wanderBuffer: 18,          // m: when it wanders it keeps this far out, so it isn't loitering at the gate        // s into the lift in which a noise elsewhere makes it drop you
 };
 
@@ -61,7 +61,7 @@ export function stepLullaby(L, dt, players, noises, opts = {}) {
   for (const n of noises) if (!isSafe(n.x, n.z) && d2(L, n) <= n.r) fresh.push({ x: n.x, z: n.z, by: n.by, at: L.clock, seen: false });
   // it sees poorly: only movement, only close, and never through walls, rocks or trees
   const canSee = opts.canSee || (() => true);
-  for (const p of alive) if (p.moving && d2(L, p) <= (p.lit ? R.sightLit : p.crouch ? R.sightCrouch : R.sight) && canSee(L.x, L.z, p.x, p.z, p.crouch ? R.coverCrouch : R.coverStand)) fresh.push({ x: p.x, z: p.z, by: p.id, at: L.clock, seen: true });
+  for (const p of alive) if (p.moving && d2(L, p) <= (p.lit ? R.sightLit : p.crouch ? R.sightCrouch : R.sight) && canSee(L.x, L.z, p.x, p.z, p.crouch ? R.headCrouch : R.headStand, R.eye)) fresh.push({ x: p.x, z: p.z, by: p.id, at: L.clock, seen: true });
   L.senses.push(...fresh);
   L.senses = L.senses.filter((s) => L.clock - s.at <= R.lockWindow);
   const last = fresh[fresh.length - 1];
@@ -103,7 +103,7 @@ export function stepLullaby(L, dt, players, noises, opts = {}) {
     return len - s < 0.3;
   };
   const tryGrab = () => {
-    const v = alive.find((p) => d2(L, p) <= R.reach && canSee(L.x, L.z, p.x, p.z, p.crouch ? R.coverCrouch : R.coverStand));   // never through a wall
+    const v = alive.find((p) => d2(L, p) <= R.reach && canSee(L.x, L.z, p.x, p.z, p.crouch ? R.headCrouch : R.headStand, R.eye));   // never through a wall
     if (!v) return false;
     L.victim = v.id; L.face = Math.atan2(v.x - L.x, v.z - L.z); L.speed = 0;
     go('grab'); ev.push({ k: 'grab', id: v.id });

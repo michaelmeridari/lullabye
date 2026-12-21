@@ -25,6 +25,7 @@ const FOG = 0x4f544f;
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(FOG);
 scene.fog = new THREE.Fog(FOG, 2, 26);
+const townFog = new THREE.Color(0x646a62), fogCol = new THREE.Color();
 const camera = new THREE.PerspectiveCamera(62, 1, 0.05, 80);
 scene.add(new THREE.HemisphereLight(0x9aa39a, 0x1e1c18, 0.75));
 const sun = new THREE.DirectionalLight(0xb8bfb4, 0.25); sun.position.set(-3, 8, 4); scene.add(sun);
@@ -288,6 +289,7 @@ addEventListener('keydown', (e) => {
   keys.add(k);
   if (k === 'c') me.crouch = !me.crouch;
   if (k === 'n') debug = !debug;
+  if (k === 'l') { $('checks').classList.toggle('on'); if ($('checks').classList.contains('on')) document.exitPointerLock?.(); }
   if (k === 'f') use();
   if (k === 'g') throwStone();
   if (k === ' ') { e.preventDefault(); dodge(); }
@@ -346,9 +348,9 @@ function lootStep(dt, moving) {
 }
 
 // ---------- melee: tap for a quick swing, hold for a heavy one ----------
-const ATK = { light: { dmg: 25, hitAt: 0.09, len: 0.3, noise: 6 }, heavy: { dmg: 50, hitAt: 0.15, len: 0.55, noise: 9 }, heavyHold: 0.35, reach: 2.4, arc: 0.85, overhead: 35 };
+const ATK = { light: { dmg: 25, hitAt: 0.09, len: 0.58, noise: 6 }, heavy: { dmg: 50, hitAt: 0.15, len: 0.55, noise: 9 }, heavyHold: 0.35, reach: 2.4, arc: 0.85, overhead: 35 };
 // quick swings chain: right to left, a backhand left to right, then an overhead chop (keep the rhythm)
-const CHAIN = ['r2l', 'l2r', 'over'], CHAIN_GAP = 0.7;
+const CHAIN = ['r2l', 'l2r', 'over'], CHAIN_GAP = 0.9;
 let chainI = 0, lastSwingEnd = -9;
 function release() {
   const heavy = me.atk.t >= ATK.heavyHold, now = performance.now() / 1000;
@@ -578,6 +580,34 @@ function updateWeapon(dt, t) {
   weapon.position.set(wpn.x, wpn.y + bob, wpn.z); weapon.rotation.set(wpn.rx, wpn.ry, wpn.rz);
 }
 
+// ---------- the co-op checklist (L): things to try together, ticked off as you go (remembered) ----------
+const CHECKS = [
+  'Both online: N shows "online, 2 here", and you can see each other with name tags',
+  'You both move smoothly on each other\'s screens (no jitter or teleporting)',
+  'Monsters are in the same places on both screens',
+  'Rescue from a grab: one gets grabbed, the other hits the grabber off',
+  'Rescue from the Lullaby: while she lifts one of you, the other throws a stone (G) near her',
+  'Decoy: one makes noise to pull her away while the other searches a cache',
+  'Shared cache: one searches halfway and lets go, the other finishes it',
+  'Limbs, knockdowns and deaths look the same for both of you',
+  'A pack spots one of you: the whole pack comes, and they spread out round you',
+  'Food store: donating and eating changes it for both of you',
+  'One of you dies: the name is on the plaque for both, and they wake as the next generation',
+];
+let ticks = {}; try { ticks = JSON.parse(localStorage.getItem('ly.checks') || '{}'); } catch {}
+const drawChecks = () => {
+  $('checkList').innerHTML = '';
+  CHECKS.forEach((text, i) => {
+    const li = document.createElement('li'); if (ticks[i]) li.className = 'done';
+    const box = document.createElement('span'); box.className = 'box'; box.textContent = ticks[i] ? '✓' : '';
+    const span = document.createElement('span'); span.textContent = text;
+    li.append(box, span);
+    li.addEventListener('click', () => { ticks[i] = !ticks[i]; try { localStorage.setItem('ly.checks', JSON.stringify(ticks)); } catch {} drawChecks(); });
+    $('checkList').append(li);
+  });
+};
+drawChecks();
+
 // ---------- the Esc menu: the browser releases the mouse on Esc, and the menu comes up ----------
 let sens = +(localStorage.getItem('ly.sens') || 1), volume = +(localStorage.getItem('ly.vol') || 1);
 $('sens').value = sens; $('volume').value = volume; A.volume(volume);
@@ -588,7 +618,7 @@ const menuOpen = (on) => {
 document.addEventListener('pointerlockchange', () => {
   if (!started) return;
   const locked = document.pointerLockElement === canvas;
-  if (!locked && !$('dead').classList.contains('on')) menuOpen(true); else if (locked) menuOpen(false);
+  if (!locked && !$('dead').classList.contains('on') && !$('checks').classList.contains('on')) menuOpen(true); else if (locked) { menuOpen(false); $('checks').classList.remove('on'); }
 });
 $('resume').addEventListener('click', () => { menuOpen(false); canvas.requestPointerLock?.(); });
 $('sens').addEventListener('input', (e) => { sens = +e.target.value; localStorage.setItem('ly.sens', sens); });
@@ -660,7 +690,7 @@ function frame() {
         const lunge = (me.atk.heavy ? 2.2 : 1.2) * dt;
         [me.x, me.z] = W.collide(me.x - Math.sin(me.yaw) * lunge, me.z - Math.cos(me.yaw) * lunge, 0.35);
       }
-      const canChain = me.atk.queued && !me.atk.heavy && me.atk.done && me.atk.t >= w.hitAt + (me.atk.result === 'miss' ? 0.21 : 0.16);
+      const canChain = me.atk.queued && !me.atk.heavy && me.atk.done && me.atk.t >= w.hitAt + (me.atk.result === 'miss' ? 0.55 : 0.48);
       if (canChain || me.atk.t >= (me.atk.len || w.len)) {
         const queued = me.atk.queued; me.atk = null; lastSwingEnd = performance.now() / 1000;
         if (queued && me.alive && !me.held && !me.clutch && !me.block) { me.atk = { phase: 'charge', t: 0, chain: true }; release(); }
@@ -838,8 +868,15 @@ function frame() {
   $('debug').style.display = debug ? 'block' : 'none';
   let nearSh = null, nsd = Infinity;
   shView.forEach((v) => { const d = Math.hypot(v.x - me.x, v.z - me.z); if (v.mode !== 'gone' && v.mode !== 'dead' && d < nsd) { nsd = d; nearSh = v; } });
-  if (debug) $('debug').textContent = (enabled.shambler && nearSh ? `Shambler: ${nearSh.mode}  ${nsd.toFixed(1)} m  hp ${nearSh.hp | 0}\n` : '') + (monsterView.on === 0 ? 'Lullaby: off' : `Lullaby: ${monsterView.mode}  ${md.toFixed(1)} m  ${W.canSee(monsterView.x, monsterView.z, me.x, me.z, me.crouch ? RULES.coverCrouch : RULES.coverStand) ? 'in sight' : 'hidden'}`) + `  ${net.isHost() ? '(you run them)' : ''}\nblock ${W.blockAt(me.z)}  ${me.crouch ? 'crouching' : ''}  ${net.online ? 'online, ' + (net.remotes.size + 1) + ' here' : 'offline'}`;
+  if (debug) $('debug').textContent = (enabled.shambler && nearSh ? `Shambler: ${nearSh.mode}  ${nsd.toFixed(1)} m  hp ${nearSh.hp | 0}\n` : '') + (monsterView.on === 0 ? 'Lullaby: off' : `Lullaby: ${monsterView.mode}  ${md.toFixed(1)} m  ${W.canSee(monsterView.x, monsterView.z, me.x, me.z, me.crouch ? RULES.headCrouch : RULES.headStand, RULES.eye) ? 'in sight' : 'hidden'}`) + `  ${net.isHost() ? '(you run them)' : ''}\nblock ${W.blockAt(me.z)}  ${me.crouch ? 'crouching' : ''}  ${net.online ? 'online, ' + (net.remotes.size + 1) + ' here' : 'offline'}`;
   if (stats) $('stats').textContent = `${me.name}${generation > 1 ? ' ' + roman(generation) : ''}\nhealth ${me.health | 0}  hunger ${me.hunger | 0}  sanity ${me.sanity | 0}\nfood ${me.food}  supplies ${me.supplies}  (cap ${me.cap})  stones ${me.stones}\ntown food store ${townFood | 0}`;
+  // the air: lighter inside the walls, thickest on the bare outskirts, then the ordinary fog of the wild
+  {
+    const z = me.z, town = Math.max(0, Math.min(1, (z - 0.5) / 3)), out = z <= 0.5 && z > -16 ? Math.min(1, (z + 16) / 4, (0.5 - z) / 2 + 0.3) : 0;
+    const far = 26 + town * 18 - out * 11, near = 2 + town * 3 - out * 1.5;
+    scene.fog.far += (far - scene.fog.far) * Math.min(1, rawDt * 2); scene.fog.near += (near - scene.fog.near) * Math.min(1, rawDt * 2);
+    fogCol.setHex(FOG).lerp(townFog, town); scene.fog.color.lerp(fogCol, Math.min(1, rawDt * 2)); scene.background.copy(scene.fog.color);
+  }
   renderer.render(scene, camera);
 }
 frame();

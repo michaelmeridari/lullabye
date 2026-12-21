@@ -42,7 +42,7 @@ export const SH = {
   // they don't stay down: wear one down and it drops, then gets back up unless you finish it
   downTime: 5, getUp: 1.0, upHp: 25,  // s on the ground, s to get up, the health it gets up with
   bodyHit: 0.5, glance: 0.5,        // body hits do half (the head takes the full blow); a glancing blow halves again
-  gateBuffer: 7,                    // m: they stop this far short of town when chasing
+  gateBuffer: 0,                    // m: the gate is the line; chasing, they follow you right up to it (the outskirts are calm, not safe)
   roamBuffer: 16,                   // m: and roam no closer to town than this
   groan: 22,                        // m: the noise it makes when hit (a fight carries)
 };
@@ -67,7 +67,7 @@ export function stepShambler(S, dt, players, noises, opts = {}) {
   let seen = null, bestD = Infinity;
   for (const p of alive) {
     const d = d2(S, p), range = (p.moving ? SH.sight : S.mode === 'idle' ? SH.sightStill : SH.sightStillHunting) * (p.crouch ? 0.5 : 1);
-    if (d <= range && d < bestD && canSee(S.x, S.z, p.x, p.z, p.crouch ? 0.8 : 1.4)) { seen = p; bestD = d; }
+    if (d <= range && d < bestD && canSee(S.x, S.z, p.x, p.z, p.crouch ? 1.0 : 1.6, 1.6)) { seen = p; bestD = d; }
   }
   if (seen) {
     if (S.mode === 'idle') ev.push({ k: 'alert', target: { id: seen.id, x: seen.x, z: seen.z } });
@@ -114,7 +114,7 @@ export function stepShambler(S, dt, players, noises, opts = {}) {
       const p = alive.find((q) => q.id === S.target.id);
       const tgt = p && S.clock - S.seenAt < 0.5 ? p : S.target;      // follow them while it senses them
       // it reaches over low cover at someone standing; only crouching behind it keeps you out of reach
-      const clear = p && canSee(S.x, S.z, p.x, p.z, p.crouch ? 0.8 : 1.4);
+      const clear = p && canSee(S.x, S.z, p.x, p.z, p.crouch ? 1.0 : 1.6, 1.6);
       if (p && d2(S, p) <= SH.reach && clear) {
         S.face = Math.atan2(p.x - S.x, p.z - S.z); S.speed = 0;
         // a grabber only grabs when another of them is close enough to make the most of it

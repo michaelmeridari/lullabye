@@ -5,7 +5,7 @@
 //   const W = buildWorld(scene);
 //   W.isSafe(x, z)        inside the town or the outpost (monsters never go in)
 //   W.path(ax, az, bx, bz)    a route round the solid things, as waypoints (for the monsters)
-//   W.canSee(ax, az, bx, bz)  true if nothing tall stands between the two points
+//   W.canSee(ax, az, bx, bz, headB, eyeA)  true if the line from A's eyes to B's head clears everything
 //   W.collide(x, z, r)    pushes a circle of radius r out of the solid boxes: returns [x, z]
 //   W.spots               where things are: spawn, food, shop, shelter, plaque, outpost
 //   W.bounds              the wild's edges, for the monsters' wandering
@@ -77,16 +77,19 @@ export function buildWorld(scene) {
   const ol = label('Outpost'); ol.position.set(OUTPOST.x, 3, OUTPOST.z); scene.add(ol);
 
   // cover along the road: rocks, trees, a broken wall, to break its view and hide behind
+  const OUTSKIRTS = 16;
   let seed = 11;
   const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   for (let i = 0; i < 70; i++) {
     const z = -3 - rnd() * (BLOCKS * BLOCK - 2), side = rnd() < 0.5 ? -1 : 1;
     const x = roadX(z) + side * (2.6 + rnd() * 16);
-    if (rnd() < 0.55) {
+    const tree = rnd() < 0.55, bw = 1 + rnd() * 2, bh = 0.6 + rnd() * 1.2, bd = 1 + rnd() * 2;
+    if (z > -OUTSKIRTS) continue;                // the outskirts: bare ground between the gate and the wild
+    if (tree) {
       const t = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.3, 6, 6), grey(0x3c3a36));
       t.position.set(x, 3, z); scene.add(t);
       boxes.push({ x0: x - 0.3, x1: x + 0.3, z0: z - 0.3, z1: z + 0.3, h: 3 });
-    } else box(x, 0, z, 1 + rnd() * 2, 0.6 + rnd() * 1.2, 1 + rnd() * 2, 0x5c5c58);
+    } else box(x, 0, z, bw, bh, bd, 0x5c5c58);
   }
   box(roadX(-34) - 4.5, 0, -34, 5, 2.2, 0.6, 0x66665f);       // a broken wall near the middle of the road
 
@@ -164,20 +167,25 @@ export function buildWorld(scene) {
   };
   // line of sight: is the straight line from a to b clear of anything tall enough to hide behind?
   // cover must reach minH: 0.8 m hides someone crouching, 1.4 m someone standing
-  const canSee = (ax, az, bx, bz, minH = 0.8) => {
+  // in 3D: from the viewer's eyes (ha) to the target's head (hb). A tall viewer looks over a block
+  // that hides you from a short one; a crouched head is lower, so it ducks behind more.
+  const canSee = (ax, az, bx, bz, hb = 1.0, ha = hb) => {
     const dx = bx - ax, dz = bz - az;
     for (const b of boxes) {
-      if (b.h < minH) continue;
+      if (b.h < Math.min(ha, hb)) continue;
       let t0 = 0, t1 = 1;
       for (const [p, d, lo, hi] of [[ax, dx, b.x0, b.x1], [az, dz, b.z0, b.z1]]) {
         if (Math.abs(d) < 1e-9) { if (p < lo || p > hi) { t0 = 2; break; } continue; }
         let u = (lo - p) / d, v = (hi - p) / d; if (u > v) [u, v] = [v, u];
         t0 = Math.max(t0, u); t1 = Math.min(t1, v); if (t0 > t1) break;
       }
-      if (t0 <= t1 && t0 < 1 && t1 > 0) return false;
+      if (t0 <= t1 && t0 < 1 && t1 > 0) {
+        const lo = Math.max(0, t0), hi = Math.min(1, t1);
+        if (Math.min(ha + (hb - ha) * lo, ha + (hb - ha) * hi) < b.h) return false;   // the line dips below its top
+      }
     }
     return true;
   };
   const blockAt = (z) => (z > 0 ? 0 : Math.min(BLOCKS, Math.ceil(-z / BLOCK)));
-  return { isSafe, collide, canSee, path, boxes, spots, blockAt, bounds: { x0: -30, x1: 30, z0: -BLOCKS * BLOCK, z1: -2 } };
+  return { isSafe, collide, canSee, path, boxes, spots, blockAt, bounds: { x0: -30, x1: 30, z0: -BLOCKS * BLOCK, z1: -0.9 } };   // z1: right up to the wall
 }
