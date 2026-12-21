@@ -1111,7 +1111,7 @@ const clock = new THREE.Clock();
 const target = new THREE.Vector3(), faceW = new THREE.Vector3();
 const ringMat = new THREE.MeshBasicMaterial({ color: 0xffd27a, transparent: true, opacity: 0.6, side: THREE.DoubleSide, depthWrite: false });
 const ringMeshes = [];
-let seeThings = false;   // at the very bottom of your sanity, your friends look like them
+let seeThings = false, squeeze = 1;   // at the very bottom of your sanity, your friends look like them
 let monsterView = { x: L.x, z: L.z, face: 0, mode: 'drift', victim: null };
 
 function frame() {
@@ -1218,7 +1218,7 @@ function frame() {
     for (const r of net.remotes.values()) { const d = net.sample(r); if (d) players.push({ id: r.id, x: d.x, y: d.y || 0, z: d.z, moving: !!d.mv, crouch: !!d.cr, lit: false, alive: d.alive !== false }); }
     const wopts = { isSafe: W.isSafe, canSee: W.canSee, collide: W.collide, path: W.path, bounds: W.bounds };
     if (enabled.lullaby) {
-      if (!eerieStep(dt, players, noises, wopts)) for (const e of stepLullaby(L, dt, players, noises, wopts)) monsterCall(e);
+      if (!eerieStep(dt, players, noises, wopts)) for (const e of stepLullaby(L, dt, players, noises, { ...wopts, bounds: { ...W.bounds, z1: -1.8 } })) monsterCall(e);
       if (!(raid.eerie && raid.smashT > 0)) monsterView = { x: L.x, z: L.z, face: L.face, mode: L.mode, victim: L.victim, speed: L.speed, tx: L.target?.x, tz: L.target?.z, on: 1 };
     } else monsterView = { x: 0, z: -500, face: 0, mode: 'drift', on: 0 };
     if (enabled.shambler) PACKS.forEach(({ P }, pi) => { const mem = SHS.filter((S) => S.pack === pi); if (!mem.some((S) => S.raid)) stepPack(P, mem, dt, Math.random, W.bounds, roadX); });
@@ -1282,6 +1282,9 @@ function frame() {
   noises.length = 0;
   const md = Math.hypot(me.x - monsterView.x, me.z - monsterView.z);
   M.update(dt, t, { ...monsterView, dist: md, look: lookTarget() });
+  // in the gatehouse passage she draws herself in, narrow, so she fits between the walls
+  squeeze += ((W.inPassage(monsterView.x, monsterView.z) || Math.abs(monsterView.x) < 2 && monsterView.z > -W.PASSAGE - 1.5 && monsterView.z < 0.5 ? 0.6 : 1) - squeeze) * Math.min(1, dt * 3);
+  M.group.scale.set(squeeze, 1, 0.8 + 0.2 * squeeze);
   if (M.attack && M.attack.t > 2.35 && !M.attack.screeched) { M.attack.screeched = true; if (md < 25) A.screech(Math.max(0.2, 1 - md / 25)); }
 
   // ---- shamblers moan as they roam, more often when they're after someone ----
