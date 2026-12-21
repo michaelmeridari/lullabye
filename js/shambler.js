@@ -78,7 +78,8 @@ export function stepShambler(S, dt, players, noises, opts = {}) {
   const moveTo = (tx, tz, speed) => {
     const len = Math.hypot(tx - S.x, tz - S.z);
     if (len < 0.05) { S.speed = 0; return true; }
-    if (opts.path && (S.stuck || 0) > 0.4 && (!S.route || S.clock - S.routeAt > 1)) { S.route = opts.path(S.x, S.z, tx, tz, SH.radius); S.routeAt = S.clock; S.stuck = 0; }
+    if (S.route && S.routeTo && Math.hypot(S.routeTo.x - tx, S.routeTo.z - tz) > 2) S.route = null;   // it's after something else now
+    if (opts.path && (S.stuck || 0) > 0.4 && (!S.route || S.clock - S.routeAt > 1)) { S.route = opts.path(S.x, S.z, tx, tz, SH.radius); S.routeAt = S.clock; S.routeTo = { x: tx, z: tz }; S.stuck = 0; }
     while (S.route && S.route.length && Math.hypot(S.route[0].x - S.x, S.route[0].z - S.z) < 0.4) S.route.shift();
     if (S.route && !S.route.length) S.route = null;
     const gx = S.route ? S.route[0].x : tx, gz = S.route ? S.route[0].z : tz;
@@ -100,6 +101,9 @@ export function stepShambler(S, dt, players, noises, opts = {}) {
     case 'idle': {
       if ((opts.rand || Math.random)() < SH.rotOff * dt) { const l = loseLimb(S, opts.rand); if (l) ev.push({ k: 'limb', limb: l }); }
       if (S.target && S.clock - S.seenAt < 0.1) { go('chase'); break; }
+      // something it's been sent to do (a raid): head there rather than shuffle about
+      const G = opts.goal && opts.goal(S);
+      if (G) { moveTo(G.x, G.z, G.speed || SH.chaseSpeed); break; }
       if (!S.wander || moveTo(S.wander.x, S.wander.z, SH.shuffle) || (S.stuck || 0) > 2) {
         const a = Math.sin(S.clock * 12.9898 + S.home.x) * 43758.5453, r = (a - Math.floor(a));
         S.wander = { x: S.home.x + Math.cos(r * 6.283) * 2.5, z: S.home.z + Math.sin(r * 6.283) * 2.5 }; S.stuck = 0;

@@ -232,3 +232,17 @@ test('hits knock limbs off now and then, heavy ones more often', () => {
   assert.ok(light > 200 && light < 420, 'light ' + light);
   assert.ok(heavy > 700 && heavy < 900, 'heavy ' + heavy);
 });
+
+test('sent on a raid, an idle shambler heads for its goal instead of shuffling about', () => {
+  const S = createShambler(0, -40);
+  for (let i = 0; i < 100; i++) stepShambler(S, 0.1, [], [], { goal: () => ({ x: 0, z: -20 }) });
+  assert.ok(S.z > -27, `walked towards the goal (z ${S.z.toFixed(1)})`);
+  assert.equal(S.mode, 'idle');
+});
+
+test('a route to somewhere it no longer wants to go is dropped', () => {
+  const S = createShambler(0, 0);
+  S.route = [{ x: -20, z: 0 }]; S.routeTo = { x: -20, z: 0 }; S.routeAt = 0;
+  for (let i = 0; i < 10; i++) stepShambler(S, 0.1, [], [], { goal: () => ({ x: 10, z: 0 }), path: () => null });
+  assert.ok(S.x > 0, `went the new way (x ${S.x.toFixed(2)})`);
+});

@@ -88,6 +88,12 @@ export function createShamblerModel(scene, seed = 1) {
                            R: (() => { const m = new T.Mesh(new T.BoxGeometry(0.11, 0.06, 0.11), wound); m.position.set(0.29, 0.53, 0); m.visible = false; torso.add(m); return m; })() };
   const headStump = new T.Mesh(new T.BoxGeometry(0.12, 0.05, 0.12), wound); headStump.position.y = 0.66; headStump.visible = false; torso.add(headStump);
   const NAMES = ['foreL', 'foreR', 'armL', 'armR', 'head'];
+  // a fresh one (it came back): everything where it should be
+  const whole = () => {
+    lost.clear();
+    for (const n of NAMES) parts[n].visible = true;
+    stumps.armL.visible = stumps.armR.visible = headStump.visible = shoulderStumps.L.visible = shoulderStumps.R.visible = false;
+  };
   const leg = (side) => {
     const hip = new T.Group(); hip.position.set(side * 0.12, 0, 0); hips.add(hip);
     hip.add(limb(0.14, 0.46, trousers));
@@ -105,9 +111,10 @@ export function createShamblerModel(scene, seed = 1) {
     group: g,
     drop,
     // keep in step with the host's record (for anyone who missed the moment it came off)
-    sync(mask) { NAMES.forEach((n, i) => { if (!(mask & (1 << i)) && !lost.has(n)) drop(n, false); }); },
+    sync(mask) { if (mask === 31 && lost.size) whole(); NAMES.forEach((n, i) => { if (!(mask & (1 << i)) && !lost.has(n)) drop(n, false); }); },
+    whole,
     update(dt, t, v) {
-      g.position.set(v.x, 0, v.z);
+      g.position.set(v.x, v.y || 0, v.z);
       let d = (v.face || 0) - face; d = Math.atan2(Math.sin(d), Math.cos(d)); face += d * Math.min(1, dt * 6);
       g.rotation.y = face;
       if (v.mode === 'dead') {                         // crumples: knees go, then it pitches forward

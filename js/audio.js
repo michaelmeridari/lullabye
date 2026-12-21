@@ -52,7 +52,7 @@ export function createAudio() {
       }
     }, 120);
     const names = ['ly-scream', 'ly-bite', 'ly-chew', 'ly-tear', 'ly-swallow', 'sh-moan', 'sh-alert', 'sh-groan', 'sh-die', 'sh-attack',
-      'hit-pipe', 'hit-heavy', 'swing', 'claw-hit', 'block-hit', 'step-dirt', 'rummage', 'gate-winch', 'gate-slam'];
+      'hit-pipe', 'hit-heavy', 'swing', 'claw-hit', 'block-hit', 'step-dirt', 'rummage', 'gate-winch', 'gate-slam', 'alarm-bell', 'trapdoor', 'gate-break'];
     for (const full of names) for (let k = 1; k <= 4; k++) {
       const n = full.startsWith('ly-') ? full.slice(3) : full;
       fetch(`sounds/${full}-${k}.mp3`).then((r) => r.arrayBuffer()).then((b) => ac.decodeAudioData(b))
