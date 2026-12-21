@@ -398,7 +398,7 @@ function bloodyPipe(heavy) {
   hand.position.y = -0.03; weapon.add(hand);
 }
 weapon.position.set(0.32, -0.32, -0.55);
-const W0 = { x: 0.32, y: -0.32, z: -0.55, rx: -0.35, ry: 0, rz: -0.35 };
+const W0 = { x: 0.36, y: -0.36, z: -0.55, rx: -0.5, ry: 0, rz: 0.3 };   // resting: held up, end tilted in to the left
 const wpn = { ...W0 };
 const L0 = (a, b, k) => a + (b - a) * Math.min(1, k);
 function updateWeapon(dt, t) {
