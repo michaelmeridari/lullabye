@@ -205,6 +205,7 @@ export function buildWorld(scene) {
     // inside: bunks, a table, a lamp
     for (const [x, z] of [[R.x0 + 0.6, R.z0 + 1.5], [R.x0 + 0.6, R.z0 + 4.2], [R.x1 - 0.6, R.z0 + 4.2]]) box(x, D, z, 1, 0.5, 2.1, 0x5a4a3a);
     box(R.x1 - 1.0, D, R.z0 + 1.4, 1.2, 0.8, 0.8, 0x6a5440);
+    box((R.x0 + R.x1) / 2, D, R.z1 - 0.45, 1.2, 0.7, 0.7, 0x5c4c36, true, 'Stash');   // a crate: what's hidden here, raiders can't take
     const lamp = new THREE.PointLight(0xffc98a, 1.0, 8); lamp.position.set((R.x0 + R.x1) / 2, D + 2.2, (R.z0 + R.z1) / 2); scene.add(lamp);
     const bulb = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.2, 0.15), new THREE.MeshBasicMaterial({ color: 0xffd9a0 })); bulb.position.copy(lamp.position); scene.add(bulb);
   }
@@ -250,7 +251,7 @@ export function buildWorld(scene) {
 
   const spots = {
     spawn: { x: 12.5, z: 10.5 }, shelter: { x: 12.5, z: 10.5 }, food: { x: 0, z: 11 }, shop: { x: -11, z: 8 },
-    plaque: { x: 11, z: 17 }, gate: { x: 0, z: -PASSAGE }, outpost: OUTPOST,
+    plaque: { x: 11, z: 17 }, stash: { x: (ROOM.x0 + ROOM.x1) / 2, z: ROOM.z1 - 0.45 }, gate: { x: 0, z: -PASSAGE }, outpost: OUTPOST,
   };
   const inPassage = (x, z) => Math.abs(x) < 1.0 && z > -PASSAGE - 0.15 && z <= 0.5;
   const isSafe = (x, z) => z > 0.5 || Math.hypot(x - OUTPOST.x, z - OUTPOST.z) < OUTPOST.r;

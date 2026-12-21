@@ -224,6 +224,10 @@ function onEvent(from, k, d) {
   else if (k === 'ghp' && d) { raid.hp = d.hp; raid.rebuild = d.rb; }
   else if (k === 'repair' && d && net.isHost()) repairGate(d.g, !!d.own);
   else if (k === 'stock' && d) shopStock = d.n;
+  else if (k === 'stash' && d) Object.assign(stash, d);
+  else if (k === 'given' && d) { if (d.id === net.id) given(d); }
+  else if (k === 'stockop' && d && net.isHost()) applyStock(from, d.n, d.buy);
+  else if (k === 'stashop' && d && net.isHost()) applyStash(from, d.what, d.n);
   else if (k === 'steal' && d) {
     const v = shView[d.i]; if (!v) return;
     snd('rummage', 'block', 0.8, v);
@@ -347,6 +351,7 @@ addEventListener('keydown', (e) => {
   if (k === 'g') throwStone();
   if (k === ' ') { e.preventDefault(); dodge(); }   // (jumps)
   if (k === 'r') startRepair();
+  if (k === 't') take();
 });
 addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
 addEventListener('blur', () => keys.clear());
@@ -837,12 +842,65 @@ function use() {
     return;
   }
   if (near(W.spots.shop, 3.2)) {
-    if (me.supplies >= 2) { me.supplies -= 2; me.stones += 3; say('Three stones, for two supplies.'); }
-    else if (me.supplies >= 1 && me.health < 100) { me.supplies -= 1; me.health = Math.min(100, me.health + 30); say('A bandage, for one supply.'); }
-    else say('Stones: 2 supplies. Bandage: 1.');
+    // carrying supplies: they go into the town's stock. Empty-handed: a bandage or stones, paid from the stock
+    if (me.supplies > 0) { const n = me.supplies; me.supplies = 0; stockOp(n); say(`You add ${haul(n, false)} to the town's stock.`); }
+    else if (me.health < 100 && shopStock >= 1) { stockOp(-1, 'bandage'); }
+    else if (shopStock >= 2) { stockOp(-2, 'stones'); }
+    else say(shopStock ? 'Stones cost 2 of the town\'s supplies; a bandage 1 (when you\'re hurt).' : 'The shop\'s stock is empty.', 2.5);
+    return;
+  }
+  if (me.y < -1 && near(W.spots.stash, 1.8)) {
+    if (me.food + me.supplies === 0) { say(`The stash: ${stash.food} food, ${stash.supplies} supplies. T takes one out.`, 2.5); return; }
+    const f = me.food, sp = me.supplies; me.food = 0; me.supplies = 0;
+    stashOp('food', f); stashOp('supplies', sp);
+    say(`You hide ${[f && haul(f, true), sp && haul(sp, false)].filter(Boolean).join(' and ')} in the stash.`, 2);
     return;
   }
   if (near(W.spots.plaque, 2.6)) { say(plaque.length ? 'Fallen: ' + plaque.slice(-6).map((p) => p.name).join(', ') : 'The plaque is blank. For now.', 5); }
+}
+
+// ---------- the town's stores and the shelter's stash. The host keeps the shop's stock and the stash (the food
+// store is kept by the server). T takes one from where you are into your pack; F (above) puts things in. ----------
+const stash = { food: 0, supplies: 0 };
+function stockOp(n, buy) {                 // n > 0 adds to the shop's stock, n < 0 takes (for a purchase or to carry)
+  if (net.isHost()) applyStock(net.id, n, buy); else net.event('stockop', { n, buy });
+}
+function applyStock(who, n, buy) {         // the host
+  if (n < 0 && shopStock < -n) return;
+  shopStock += n; shamblerCall({ k: 'stock', d: { n: shopStock } });
+  if (n < 0) shamblerCall({ k: 'given', d: { id: who, what: buy || 'supplies', n: -n } });
+}
+function stashOp(what, n) { if (!n) return; if (net.isHost()) applyStash(net.id, what, n); else net.event('stashop', { what, n }); }
+function applyStash(who, what, n) {        // the host
+  if (n < 0 && stash[what] < -n) return;
+  stash[what] += n; shamblerCall({ k: 'stash', d: { ...stash } });
+  if (n < 0) shamblerCall({ k: 'given', d: { id: who, what, n: -n } });
+}
+function given(d) {
+  if (d.what === 'bandage') { me.health = Math.min(100, me.health + 30); say('A bandage, from the town\'s stock.'); }
+  else if (d.what === 'stones') { me.stones += 3; say('Three stones, for two of the town\'s supplies.'); }
+  else { me[d.what] += d.n; say(`You take ${haul(d.n, d.what === 'food')}.`, 1.2); }
+}
+function take() {
+  if (!me.alive || me.held) return;
+  const near = (p, r) => Math.hypot(me.x - p.x, me.z - p.z) < r;
+  const full = me.food + me.supplies >= me.cap;
+  if (me.y < -1 && near(W.spots.stash, 1.8)) {
+    if (full) return say('Your pack is full.');
+    const what = stash.food > 0 ? 'food' : stash.supplies > 0 ? 'supplies' : null;
+    if (!what) return say('The stash is empty.');
+    return stashOp(what, -1);
+  }
+  if (me.y > -0.5 && near(W.spots.food, 3)) {
+    if (full) return say('Your pack is full.');
+    if (townFood < 1) return say('The store is empty.');
+    net.food('eat', 1); me.food++; say('You take 1 food from the store.', 1.2); return;
+  }
+  if (me.y > -0.5 && near(W.spots.shop, 3.2)) {
+    if (full) return say('Your pack is full.');
+    if (shopStock < 1) return say('The shop\'s stock is empty.');
+    stockOp(-1);
+  }
 }
 
 // ---------- weapons: the pipe you start with; an exceedingly rare cache can hold a fire axe ----------
@@ -1323,7 +1381,7 @@ function frame() {
   let nearSh = null, nsd = Infinity;
   shView.forEach((v) => { const d = Math.hypot(v.x - me.x, v.z - me.z); if (v.mode !== 'gone' && v.mode !== 'dead' && d < nsd) { nsd = d; nearSh = v; } });
   if (debug) $('debug').textContent = (enabled.shambler && nearSh ? `Shambler: ${nearSh.mode}  ${nsd.toFixed(1)} m  hp ${nearSh.hp | 0}\n` : '') + (monsterView.on === 0 ? 'Lullaby: off' : `Lullaby: ${monsterView.mode}  ${md.toFixed(1)} m  ${W.canSee(monsterView.x, monsterView.z, me.x, me.z, me.crouch ? RULES.headCrouch : RULES.headStand, RULES.eye) ? 'in sight' : 'hidden'}`) + `  ${net.isHost() ? '(you run them)' : ''}\nblock ${W.blockAt(me.z)}  ${me.crouch ? 'crouching' : ''}  ${net.online ? 'online, ' + (net.remotes.size + 1) + ' here' : 'offline'}`;
-  if (stats) $('stats').textContent = `${me.name}${generation > 1 ? ' ' + roman(generation) : ''}\nhealth ${me.health | 0}  hunger ${me.hunger | 0}  sanity ${me.sanity | 0}\nfood ${me.food}  supplies ${me.supplies}  (cap ${me.cap})  stones ${me.stones}\ntown food store ${townFood | 0}  town supplies ${shopStock}\nouter gate ${gateNote('outer')}  town gate ${gateNote('inner')}${raid.on ? '\nRAID' + (net.isHost() ? ` ${Math.max(0, RAID.len - raid.t) | 0}s left` : '') : ''}`;
+  if (stats) $('stats').textContent = `${me.name}${generation > 1 ? ' ' + roman(generation) : ''}\nhealth ${me.health | 0}  hunger ${me.hunger | 0}  sanity ${me.sanity | 0}\nfood ${me.food}  supplies ${me.supplies}  (cap ${me.cap})  stones ${me.stones}\ntown food store ${townFood | 0}  town supplies ${shopStock}  shelter stash ${stash.food} food, ${stash.supplies} supplies\nouter gate ${gateNote('outer')}  town gate ${gateNote('inner')}${raid.on ? '\nRAID' + (net.isHost() ? ` ${Math.max(0, RAID.len - raid.t) | 0}s left` : '') : ''}`;
   // the air: lighter inside the walls, thickest on the bare outskirts, then the ordinary fog of the wild
   {
     const z = me.z, town = Math.max(0, Math.min(1, (z - 0.5) / 3));
