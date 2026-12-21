@@ -262,6 +262,7 @@ canvas.addEventListener('mousedown', (e) => {
   if (document.pointerLockElement !== canvas) { canvas.requestPointerLock?.(); return; }
   if (!me.alive || me.held) return;
   if (e.button === 2) { me.block = true; return; }
+  if (e.button === 0 && me.atk && me.atk.phase === 'swing' && !me.block && !me.clutch) { me.atk.queued = true; return; }   // remembered: fires as soon as it can
   if (e.button === 0 && !me.atk && !me.block && !me.clutch) me.atk = { phase: 'charge', t: 0, chain: performance.now() / 1000 - lastSwingEnd < CHAIN_GAP };
 });
 addEventListener('mouseup', (e) => {
@@ -291,7 +292,7 @@ function lootStep(dt, moving) {
 }
 
 // ---------- melee: tap for a quick swing, hold for a heavy one ----------
-const ATK = { light: { dmg: 25, hitAt: 0.08, len: 0.34, noise: 6 }, heavy: { dmg: 50, hitAt: 0.15, len: 0.55, noise: 9 }, heavyHold: 0.35, reach: 2.4, arc: 0.85, overhead: 35 };
+const ATK = { light: { dmg: 25, hitAt: 0.08, len: 0.26, noise: 6 }, heavy: { dmg: 50, hitAt: 0.15, len: 0.55, noise: 9 }, heavyHold: 0.35, reach: 2.4, arc: 0.85, overhead: 35 };
 // quick swings chain: right to left, a backhand left to right, then an overhead chop (keep the rhythm)
 const CHAIN = ['r2l', 'l2r', 'over'], CHAIN_GAP = 0.7;
 let chainI = 0, lastSwingEnd = -9;
@@ -315,7 +316,7 @@ function strike() {
     if (Math.abs(ang) < ATK.arc && d < bd) { bd = d; best = i; }
   });
   if (best < 0) {                                        // a miss: the swing carries on through, and costs a moment
-    a.result = 'miss'; a.len = w.len + (a.heavy ? 0.22 : 0.14);
+    a.result = 'miss'; a.len = w.len + (a.heavy ? 0.18 : 0.07);
     // the miss drags your view the way the swing was going
     if (a.kind === 'over') kick(0.05, 0);
     else { kick(0.012, (a.heavy ? 1.1 : 0.7) * (a.kind === 'l2r' ? -1 : 1)); camKick.yaw += (a.heavy ? 0.05 : 0.03) * (a.kind === 'l2r' ? -1 : 1); }
@@ -572,7 +573,11 @@ function frame() {
         const lunge = (me.atk.heavy ? 2.2 : 1.2) * dt;
         [me.x, me.z] = W.collide(me.x - Math.sin(me.yaw) * lunge, me.z - Math.cos(me.yaw) * lunge, 0.35);
       }
-      if (me.atk.t >= (me.atk.len || w.len)) { me.atk = null; lastSwingEnd = performance.now() / 1000; }
+      const canChain = me.atk.queued && !me.atk.heavy && me.atk.done && me.atk.t >= w.hitAt + (me.atk.result === 'miss' ? 0.12 : 0.07);
+      if (canChain || me.atk.t >= (me.atk.len || w.len)) {
+        const queued = me.atk.queued; me.atk = null; lastSwingEnd = performance.now() / 1000;
+        if (queued && me.alive && !me.held && !me.clutch && !me.block) { me.atk = { phase: 'charge', t: 0, chain: true }; release(); }
+      }
     } else if (me.atk.t > 1.5) release();               // held too long: it goes anyway
   }
   me.hurtT = Math.max(0, me.hurtT - dt);
