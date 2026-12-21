@@ -448,13 +448,31 @@ function release() {
 function strike() {
   const a = me.atk, w = a.heavy ? ATK.heavy : ATK.light;
   makeNoise(me.x, me.z, w.noise);                       // swinging is never quiet
+  // the nearest solid thing the swing would meet (a wall, the gate, a rock, a tree)
+  const fy = Math.atan2(-Math.sin(me.yaw), -Math.cos(me.yaw));
+  let wallD = Infinity;
+  for (const da of [-0.5, -0.25, 0, 0.25, 0.5]) for (let d = 0.45; d <= ATK.reach; d += 0.15) {
+    const px = me.x + Math.sin(fy + da) * d, pz = me.z + Math.cos(fy + da) * d;
+    if (d < wallD && W.boxes.some((b) => b.h >= 0.9 && px >= b.x0 && px <= b.x1 && pz >= b.z0 && pz <= b.z1)) { wallD = d; break; }
+  }
   let best = -1, bd = Infinity, bAng = 0;
   shView.forEach((v, i) => {
     if (!enabled.shambler || v.mode === 'dead') return;
     const d = Math.hypot(v.x - me.x, v.z - me.z); if (d > ATK.reach + SH.radius) return;
-    let ang = Math.atan2(v.x - me.x, v.z - me.z) - Math.atan2(-Math.sin(me.yaw), -Math.cos(me.yaw)); ang = Math.atan2(Math.sin(ang), Math.cos(ang));
-    if (Math.abs(ang) < ATK.arc && d < bd) { bd = d; best = i; bAng = Math.abs(ang); }
+    let ang = Math.atan2(v.x - me.x, v.z - me.z) - fy; ang = Math.atan2(Math.sin(ang), Math.cos(ang));
+    if (Math.abs(ang) >= ATK.arc || d >= bd) return;
+    // never through something solid: a gate or a wall between you stops the blow
+    if (!W.canSee(me.x, me.z, v.x, v.z, 1.2, 1.2) || d - SH.radius > wallD) return;
+    bd = d; best = i; bAng = Math.abs(ang);
   });
+  if (best < 0 && wallD < ATK.reach) {                   // it meets something solid: it rings, it bounces back, it jars your arms
+    a.result = 'wall'; a.len = w.len + (a.heavy ? 0.25 : 0.15);
+    snd('block-hit', 'block', a.heavy ? 1 : 0.8); A.fx('hit', 0.5);
+    makeNoise(me.x, me.z, NOISE.melee * 0.7);
+    hitStop = a.heavy ? 0.09 : 0.06;
+    kick(a.heavy ? 0.07 : 0.045, (a.heavy ? 1.3 : 0.9) * (a.kind === 'l2r' ? 1 : -1));
+    return;
+  }
   if (best < 0) {                                        // a miss: the swing carries on through, and costs a moment
     a.result = 'miss'; a.len = w.len + (a.heavy ? 0.18 : 0.07);
     // the miss drags your view the way the swing was going
@@ -650,10 +668,11 @@ function updateWeapon(dt, t) {
       const over = Math.min(1, after / 0.11), len = (a.len || w.len) - w.hitAt, back = Math.max(0, (after - 0.11) / (len - 0.11));
       const far = {}; for (const n of Object.keys(P.i)) far[n] = P.i[n] + (P.i[n] - P.s[n]) * 0.35;
       g = back > 0 ? lp(far, R, back) : lp(P.i, far, over);
-    } else if (after > 0 && a.result === 'hit') {
+    } else if (after > 0 && (a.result === 'hit' || a.result === 'wall')) {
       // it connects: the pipe stops dead, jolts back the way it came and shudders in your hand
-      const back = Math.max(0, (after - 0.09) / (w.len - w.hitAt - 0.09));
-      const jolt = Math.exp(-after * 18) * 0.12, shud = Math.sin(after * 70) * 0.02 * Math.exp(-after * 10);
+      const back = Math.max(0, (after - 0.09) / ((a.len || w.len) - w.hitAt - 0.09));
+      const wall = a.result === 'wall';   // a wall throws it back harder, and it rings in your hands for longer
+      const jolt = Math.exp(-after * (wall ? 12 : 18)) * (wall ? 0.35 : 0.12), shud = Math.sin(after * (wall ? 85 : 70)) * (wall ? 0.035 : 0.02) * Math.exp(-after * (wall ? 6 : 10));
       g = lp(P.i, P.s, jolt); g.x += shud; g.y += shud;
       if (back > 0) g = lp(g, R, back);
     }
