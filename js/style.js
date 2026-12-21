@@ -122,15 +122,39 @@ for (const [x, z, w] of [[-1.6, 3.2, 1.6], [1.5, -1.6, 2.2], [-0.4, -6, 1.4]]) f
 // ---------- the people ----------
 const hooded = createSurvivor(scene, 'hood'), capped = createSurvivor(scene, 'cap');
 const workers = ['helmet', 'vest', 'mask', 'helmet', 'vest'].map((k, i) => dressWorker(createShamblerModel(scene, i + 2), k, i + 1));
-const lull = createLullaby(scene), her = { x: -6.6, z: -5.5, home: [-6.6, -5.5], mood: 0, t: 0, view: null }; shadow(her.x, her.z, 3);
-// her moods, to look at: calm, hunting, and what happens if she reaches you
-const MOODS = ['Wake her', 'Let her reach you', 'Let her be'];
-function setMood(m) { her.mood = m; her.t = 0; if (m !== 2) { lull.drop(); if (her.view) { me.low = 0; her.view = null; } } else her.view = 1; $('mood').textContent = MOODS[m]; }
+// The Lullaby, and everything she does: her states are the game's own (js/lullaby.js), acted out on the open road.
+const lull = createLullaby(scene), GATE = [-6.6, -5.5], ROAD = [0, -19.6], her = { x: GATE[0], z: GATE[1], home: GATE, mood: 'rock', t: 0, step: 0, lifted: false }, herShadow = shadow(her.x, her.z, 3);
+const MOODS = {
+  rock: ['Rocking', 'Left alone, she rocks it and sings.'], wander: ['Wandering', 'How you usually meet her: drifting through the fog, singing.'], listen: ['Listening', 'She heard something. The song stops and her head comes up. Stand still.'],
+  search: ['Searching', 'She lost you. She circles the spot, feeling about for you.'], hunt: ['Hunting', 'She is coming to where the noise was.'], lock: ['Chasing', 'She has you. In lurches, as fast as you can run.'],
+  catch: ['Catches you', 'Two seconds in the air for somebody to save you. Nobody does.'], save: ['A friend saves you', 'A noise somewhere else: she drops you and goes after it.'],
+};
+function setMood(m) { lull.drop(); if (her.lifted) { me.low = 0; me.pitch = 0.08; her.lifted = false; } if (['hunt', 'lock', 'catch', 'save'].includes(m)) { her.x = 0; her.z = me.z - (m === 'lock' ? 19 : 11); } her.mood = m; her.t = 0; her.step = 0; for (const k in MOODS) $('m-' + k).classList.toggle('on', k === m); if (VIEWS[vi].name === 'The Lullaby') $('look').textContent = MOODS[m][1]; }
+for (const k in MOODS) { const b = document.createElement('button'); b.id = 'm-' + k; b.textContent = MOODS[k][0]; b.addEventListener('click', () => setMood(k)); $('moods').append(b); }
+// one frame of whatever she's doing: where she goes, which way she faces, the state her body shows
+function act(dt) {
+  her.t += dt; const dx = me.x - her.x, dz = me.z - her.z, d = Math.hypot(dx, dz) || 1; let speed = 0, mode = 'drift', to = her.home === ROAD ? 0 : PI + 0.12, look = me;
+  const walk = (x, z, v) => { const a = x - her.x, b = z - her.z, l = Math.hypot(a, b); if (l < 0.08) return true; speed = Math.min(v, l * 3); her.x += a / l * speed * dt; her.z += b / l * speed * dt; to = Math.atan2(a, b); return false; };
+  const next = () => { her.step++; her.t = 0; }, lurch = 5.8 * (0.55 + 0.45 * Math.max(0, Math.sin(clock.elapsedTime * 3)));
+  if (her.mood === 'rock') walk(...her.home, 0.8);
+  else if (her.mood === 'listen') { mode = her.t % 9 < 1.2 ? 'drift' : 'listen'; }
+  else if (her.mood === 'wander' || her.mood === 'search') { const q = her.t * (her.mood === 'wander' ? 0.4 : 0.38), R = her.mood === 'wander' ? [2.0, 3.4] : [1.7, 1.7]; if (her.mood === 'search') mode = 'search'; walk(her.home[0] + Math.sin(q) * R[0], her.home[1] - 1.5 + Math.cos(q) * R[1], 0.95); }
+  else if (her.mood === 'hunt' || her.mood === 'lock') {        // comes at you, stops just short, goes back to do it again
+    if (her.step === 0) { mode = her.mood; if (d > 2.5) { walk(me.x, me.z, her.mood === 'lock' ? lurch : 2.5); } else next(); } else if (her.step === 1) { mode = her.mood; to = Math.atan2(dx, dz); if (her.t > 2) next(); }
+    else if (walk(0, me.z - (her.mood === 'lock' ? 19 : 11), 3.4)) { to = 0; next(); her.step = 0; } }
+  else {                                                         // the grab, and how it can end
+    if (her.step === 0) { mode = 'lock'; if (d > 1.5) walk(me.x, me.z, lurch); else { lull.grab('me'); her.lifted = true; next(); } }
+    else if (her.step === 1) { mode = 'grab'; if (her.mood === 'save' && her.t > 1.5) { lull.drop(); next(); } else if (her.mood === 'catch' && lull.attack && !lull.attack.ate && her.t > 2.2) lull.eat(); else if (!lull.attack) return setMood('rock'); }
+    else { mode = 'hunt'; look = { x: -14, z: me.z - 12 }; me.low *= Math.max(0, 1 - dt * 9); if (her.t < 0.3) me.low = Math.min(me.low + dt * 4, 0.8); her.lifted = false; if (walk(-9, me.z - 11, 2.5) || her.t > 5) return setMood('rock'); } }
+  if (her.home === GATE) look = null;
+  lull.update(dt, clock.elapsedTime, { x: her.x, y: groundY(her.x, her.z), z: her.z, face: to, mode, speed, dist: d, look }); herShadow.position.set(her.x, groundY(her.x, her.z) + 0.045, her.z);
+  if (lull.attack) { lull.group.updateMatrixWorld(true); lull.faceWorld(v3); const l = lull.attack.lift || 0, y = groundY(me.x, me.z) + 1.6 + l * 0.72, k = Math.min(1, dt * 7); me.low = -l * 0.72; let a = Math.atan2(-(v3.x - me.x), -(v3.z - me.z)) - me.yaw; a = Math.atan2(Math.sin(a), Math.cos(a)); me.yaw += a * k; me.pitch += (Math.atan2(v3.y - y, Math.hypot(v3.x - me.x, v3.z - me.z)) - me.pitch) * k; }
+}
 // who is where: a place, a facing, and for some a stretch they walk up and down
 const cast = [
   { p: hooded, x: 1.15, z: -7.6, face: Math.PI + 0.12 }, { p: capped, x: 2.35, z: -7.9, face: Math.PI + 0.38 },
   { p: workers[0], x: -1.0, z: -7.7, face: Math.PI - 0.12, sh: 1 }, { p: workers[1], x: -2.15, z: -8.0, face: Math.PI - 0.3, sh: 1, pose: 'chase' },
-  { p: workers[2], x: FACT.x + 1.7, z: -49.5, face: 0.3, sh: 1, walk: 3.2 }, { p: workers[3], x: -1.3, z: -33, face: 0, sh: 1, walk: 5 }, { p: workers[4], x: 0.9, z: -36, face: 0, sh: 1, walk: 6 },
+  { p: workers[2], x: FACT.x + 1.7, z: -49.5, face: 0.3, sh: 1, walk: 3.2 }, { p: workers[3], x: -1.3, z: -52, face: 0, sh: 1, walk: 5 }, { p: workers[4], x: 0.9, z: -56, face: 0, sh: 1, walk: 6 },
 ];
 cast.forEach((c) => { c.s = shadow(c.x, c.z, 1.25); c.at = c.walk ? r() * c.walk : 0; c.dir = 1; });
 
@@ -181,14 +205,14 @@ addEventListener('resize', resize);
 // ---------- looking and walking ----------
 const PI = Math.PI, VIEWS = [
   { name: 'The gate', x: 0.3, z: -13.6, yaw: PI, pitch: 0.12 }, { name: 'The survivors', x: 1.75, z: -9.8, yaw: PI, pitch: -0.08, low: 0.25 }, { name: 'The workers', x: -1.55, z: -10.1, yaw: PI, pitch: 0.06, low: 0.45 },
-  { name: 'The Lullaby', x: -7.1, z: -9.4, yaw: PI + 0.12, pitch: 0.1 }, { name: 'The road out', x: 0.4, z: -13, yaw: 0.04, pitch: 0.02 }, { name: 'The bus in the birches', x: -6.8, z: -33.5, yaw: 2.35, pitch: 0.03 }, { name: 'Into the works', x: FACT.x - 0.1, z: -26.6, yaw: 0, pitch: 0.02 }, { name: 'The machine hall', x: FACT.x - 0.2, z: -44.6, yaw: -0.3, pitch: 0.05 }, { name: 'Inside the wall', x: 4, z: 3.2, yaw: 2.75, pitch: 0.3 },
+  { name: 'The Lullaby', x: 0.35, z: -14.9, yaw: 0.06, pitch: 0.08 }, { name: 'The road out', x: 0.4, z: -13, yaw: 0.04, pitch: 0.02 }, { name: 'The bus in the birches', x: -6.8, z: -33.5, yaw: 2.35, pitch: 0.03 }, { name: 'Into the works', x: FACT.x - 0.1, z: -26.6, yaw: 0, pitch: 0.02 }, { name: 'The machine hall', x: FACT.x - 0.2, z: -44.6, yaw: -0.3, pitch: 0.05 }, { name: 'Inside the wall', x: 4, z: 3.2, yaw: 2.75, pitch: 0.3 },
 ];
 let vi = 0; const me = { x: 0, z: 0, yaw: 0, pitch: 0 };
-const go = (i) => { vi = (i + VIEWS.length) % VIEWS.length; const { name, ...v } = VIEWS[vi]; Object.assign(me, { low: 0 }, v); if (her.mood) setMood(0); $('mood').classList.toggle('gone', name !== 'The Lullaby'); $('view').textContent = name; };
+const go = (i) => { vi = (i + VIEWS.length) % VIEWS.length; const { name, ...v } = VIEWS[vi]; Object.assign(me, { low: 0 }, v); const on = name === 'The Lullaby'; her.home = on ? ROAD : GATE; her.x = her.home[0]; her.z = her.home[1]; $('moods').classList.toggle('gone', !on); $('look').textContent = LOOKS[look].name; setMood('rock'); $('view').textContent = name; };
 const keys = new Set();
-addEventListener('keydown', (e) => { const k = e.key.toLowerCase(); keys.add(k); if (LOOKS[k]) setLook(+k); if (k === 't') dayPass(); if (k === 'v') go(vi + 1); if (k === 'g' && VIEWS[vi].name === 'The Lullaby') setMood((her.mood + 1) % 3); if (k === 'h') $('hud').classList.toggle('gone'); });
+addEventListener('keydown', (e) => { const k = e.key.toLowerCase(); keys.add(k); if (LOOKS[k]) setLook(+k); if (k === 't') dayPass(); if (k === 'v') go(vi + 1); if (k === 'g' && VIEWS[vi].name === 'The Lullaby') { const q = Object.keys(MOODS); setMood(q[(q.indexOf(her.mood) + 1) % q.length]); } if (k === 'h') $('hud').classList.toggle('gone'); });
 addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase())); addEventListener('blur', () => keys.clear());
-for (const i of [1, 2, 3]) $('l' + i).addEventListener('click', () => setLook(i)); $('lt').addEventListener('click', dayPass); $('mood').addEventListener('click', () => setMood((her.mood + 1) % 3)); $('next').addEventListener('click', () => go(vi + 1)); $('prev').addEventListener('click', () => go(vi - 1));
+for (const i of [1, 2, 3]) $('l' + i).addEventListener('click', () => setLook(i)); $('lt').addEventListener('click', dayPass); $('next').addEventListener('click', () => go(vi + 1)); $('prev').addEventListener('click', () => go(vi - 1));
 const turn = (dx, dy) => { me.yaw -= dx; me.pitch = Math.max(-1.3, Math.min(1.3, me.pitch - dy)); };
 let drag = null; canvas.addEventListener('pointerdown', (e) => { if (e.pointerType === 'mouse') canvas.requestPointerLock?.(); else drag = [e.clientX, e.clientY]; });
 addEventListener('pointermove', (e) => { if (document.pointerLockElement === canvas) turn(e.movementX * 0.0024, e.movementY * 0.0024); else if (drag && e.pointerType !== 'mouse') { turn(-(e.clientX - drag[0]) * 0.005, -(e.clientY - drag[1]) * 0.005); drag = [e.clientX, e.clientY]; } });
@@ -207,12 +231,7 @@ function frame() {
     if (c.walk) { speed = 0.55; c.at += c.dir * speed * dt; if (c.at > c.walk) c.dir = -1; if (c.at < 0) c.dir = 1; z += c.at; face = c.dir > 0 ? 0 : PI; }
     const y = c.x > 10 ? 0.05 : groundY(c.x, z); c.p.update(dt, t, { x: c.x, y, z, face, speed, mode: c.pose || (c.walk ? 'chase' : 'idle'), t: 0, hitT: 0, hp: 55 }); c.s.position.z = z;
   }
-  { her.t += dt; const dx = me.x - her.x, dz = me.z - her.z, d = Math.hypot(dx, dz) || 1; let speed = 0, to = PI + 0.12;
-    if (her.mood === 2) { if (!lull.attack && her.t < 6 && d > 1.55) { speed = 2.4; her.x += dx / d * speed * dt; her.z += dz / d * speed * dt; } else if (!lull.attack && !her.got) { lull.grab('me'); her.got = her.t; } else if (lull.attack && !lull.attack.ate && her.t - her.got > 2.2) lull.eat(); else if (!lull.attack && her.got) { her.got = 0; setMood(0); } }
-    else { her.got = 0; const hx = her.home[0] - her.x, hz = her.home[1] - her.z, h = Math.hypot(hx, hz); if (h > 0.05) { speed = Math.min(1.2, h * 2); her.x += hx / h * speed * dt; her.z += hz / h * speed * dt; } }
-    if (her.mood) to = Math.atan2(dx, dz);
-    lull.update(dt, t, { x: her.x, z: her.z, face: to, mode: her.mood ? 'lock' : 'drift', speed, dist: d, look: { x: me.x, z: me.z } });
-    if (lull.attack) { lull.group.updateMatrixWorld(true); lull.faceWorld(v3); const l = lull.attack.lift || 0, y = groundY(me.x, me.z) + 1.6 + l * 0.72; me.low = -l * 0.72; const k = Math.min(1, dt * 7); let a = Math.atan2(-(v3.x - me.x), -(v3.z - me.z)) - me.yaw; a = Math.atan2(Math.sin(a), Math.cos(a)); me.yaw += a * k; me.pitch += (Math.atan2(v3.y - y, Math.hypot(v3.x - me.x, v3.z - me.z)) - me.pitch) * k; } }
+  act(dt);
   const fl = Math.sin(t * 23) > 0.72 || Math.sin(t * 3.1) > 0.93 ? 0.2 : 1, fire = 0.93 + Math.sin(t * 9) * 0.04 + Math.sin(t * 23) * 0.03;
   hallL.intensity = cur.hall * fl; for (const l of lamps) l.b.material.color.setScalar(0.25 + 0.65 * fl); roofL.intensity = cur.roof; gateL.intensity = cur.gate; lanternL.intensity = cur.lantern * fire;
   hooded.hand.updateWorldMatrix(true, false); v3.set(0, -0.2, 0.08).applyMatrix4(hooded.hand.matrixWorld); lanternL.position.set(v3.x, v3.y, v3.z - 0.18);

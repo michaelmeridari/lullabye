@@ -15,6 +15,7 @@ button.on{background:#d8d3c2;color:#15130f}
 #view{min-width:11em;text-align:center}
 #look{color:#a8a390}#help{color:#8f8a78;font-size:12px}
 #walk{display:none}
+#moods{max-width:100%;overflow-x:auto;pointer-events:auto;scrollbar-width:none}#moods button{white-space:nowrap;flex:none}
 @media (pointer:coarse){#walk{display:block}#help{display:none}}
 @media (max-width:700px){#look{width:100%}#view{min-width:9.5em}}
 .gone{display:none!important}
@@ -24,9 +25,10 @@ button.on{background:#d8d3c2;color:#15130f}
 <canvas id="c" aria-label="A walk-round view of the Lullabye style test"></canvas>
 <div id="hud">
   <div class="row"><button id="l1">Day</button><button id="l2">Night</button><button id="l3">Fog</button><button id="lt">Pass a day</button></div>
-  <div class="row"><button id="prev" aria-label="Previous place">&lt;</button><span id="view"></span><button id="next" aria-label="Next place">&gt;</button><button id="walk">Walk</button><button id="mood" class="gone">Wake her</button></div>
+  <div class="row"><button id="prev" aria-label="Previous place">&lt;</button><span id="view"></span><button id="next" aria-label="Next place">&gt;</button><button id="walk">Walk</button></div>
+  <div class="row gone" id="moods"></div>
   <span id="look"></span>
-  <span id="help">1 2 3 T looks, V next place, G wakes her, click then WASD and mouse to walk, Shift faster, H hides this</span>
+  <span id="help">1 2 3 T looks, V next place, G her next behaviour, click then WASD and mouse to walk, Shift faster, H hides this</span>
 </div>
 <script type="module" src="style.js"></script>
 </body>
