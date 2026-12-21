@@ -165,7 +165,8 @@ export function stepLullaby(L, dt, players, noises, opts = {}) {
     }
     case 'grab': {
       L.speed = 0;
-      const rescue = noises.find((n) => n.by !== L.victim && d2(L, n) <= n.r);
+      // only a friend can do it: a noise made by another player (not the gate being battered, not the dead)
+      const rescue = noises.find((n) => n.by !== L.victim && players.some((p) => p.id === n.by) && d2(L, n) <= n.r);
       if (rescue && L.t <= R.rescueWindow) {
         ev.push({ k: 'drop', id: L.victim });
         L.spared = { id: L.victim, until: L.clock + R.spare };

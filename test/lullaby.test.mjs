@@ -162,3 +162,11 @@ test('a friend makes a noise: it drops you and leaves you be long enough to get 
   for (let i = 0; i < 20; i++) for (const e of stepLullaby(L, 0.1, [me, friend], [])) if (e.k === 'grab' && e.id === 'a') regrab = true;
   assert.equal(regrab, false, 'not picked straight back up');
 });
+
+test('a gate being battered nearby is no rescue: only another player\'s noise makes it drop you', () => {
+  const L = createLullaby(0, -20);
+  L.mode = 'grab'; L.t = 0.5; L.victim = 'a';
+  const me = { id: 'a', x: 0, z: -18.8, moving: false, crouch: false, alive: true };
+  const ev = stepLullaby(L, 0.1, [me], [{ x: 0, z: -11, r: 20, by: 'gate' }]);
+  assert.ok(!ev.some((e) => e.k === 'drop'), 'still holding you');
+});
