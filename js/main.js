@@ -278,7 +278,7 @@ addEventListener('mouseup', (e) => {
 });
 
 // ---------- looting: hold F; it takes time and makes noise ----------
-const LOOT = { base: 1.0, perUnit: 0.9, noise: 6, every: 0.7 };
+const LOOT = { base: 1.0, perUnit: 0.9, noiseFrom: 3, noiseTo: 12, every: 0.7 };   // m: the longer you dig, the further it carries
 function lootStep(dt, moving) {
   const L = me.loot; if (!L) return;
   const stop = (msg) => { me.loot = null; $('loot').style.opacity = '0'; if (msg) say(msg, 1.2); };
@@ -286,7 +286,10 @@ function lootStep(dt, moving) {
   if (!keys.has('f')) return stop();
   if (moving || me.atk || me.clutch || me.held || !me.alive || me.hurtT > 0.2) return stop('Interrupted.');
   L.t += dt; L.noiseT -= dt;
-  if (L.noiseT <= 0) { L.noiseT = LOOT.every; makeNoise(me.x, me.z, LOOT.noise); snd('rummage', 'swing', 0.5); }
+  if (L.noiseT <= 0) {
+    const f = Math.min(1, L.t / L.need);
+    L.noiseT = LOOT.every; makeNoise(me.x, me.z, LOOT.noiseFrom + (LOOT.noiseTo - LOOT.noiseFrom) * f); snd('rummage', 'swing', 0.35 + 0.4 * f);
+  }
   $('loot').style.opacity = '1';
   $('loot').style.setProperty('--p', Math.min(1, L.t / L.need));
   if (L.t >= L.need) {
