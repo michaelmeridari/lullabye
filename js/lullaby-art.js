@@ -91,17 +91,21 @@ export function createLullaby(scene) {
     put(bundle, loft([[0.2, 0.085, 0.085], [0.29, 0.07, 0.075], [0.3, 0.06, 0.065]], { sides: 8, arc: [0.6, 1.4], box: 1, shade: 0 }), m).material.side = THREE.DoubleSide; }
 
   // ---------- what she stands on: roots, or hair, or neither ----------
+  // each one starts well inside the gown and goes wherever the gown goes, so none ever comes away from her
+  const gownR = (y) => { let i = 1; while (i < PROF.length - 1 && PROF[i][0] < y) i++; const [a, b] = [PROF[i - 1], PROF[i]]; return L(a[2], b[2], clamp((y - a[0]) / (b[0] - a[0]), 0, 1)); };
   const TN = 11, TR = 5, COUNT = 34, tendrils = [], tGeo = new THREE.BufferGeometry(); {
-    for (let k = 0; k < COUNT; k++) { const a = k / COUNT * 6.283 + (r() - 0.5) * 0.3, big = k % 4 === 0, r0 = 0.28 + r() * 0.16, h0 = big ? 0.5 + r() * 0.35 : 0.1 + r() * 0.4, reach = big ? 1.1 + r() * 0.75 : 0.45 + r() * 0.8, curl = (r() - 0.5) * 1.5, b = []; for (let s = 0; s <= TN; s++) { const u = s / TN, q = a + curl * u * u, d = r0 + u * reach; b.push([Math.cos(q) * d, h0 * Math.pow(1 - u, 1.7) + 0.03 + (big ? Math.sin(u * 7 + k) * 0.05 * u * (1 - u) * 4 : 0), Math.sin(q) * d]); } tendrils.push({ b, a, ph: r() * 6, w: big ? 0.085 + r() * 0.035 : 0.03 + r() * 0.03 }); }
+    for (let k = 0; k < COUNT; k++) { const a = k / COUNT * 6.283 + (r() - 0.5) * 0.3, big = k % 4 === 0, h0 = big ? 0.5 + r() * 0.35 : 0.1 + r() * 0.4, r0 = gownR(h0) * 0.45, reach = gownR(h0) * 0.55 + (big ? 1.0 + r() * 0.75 : 0.4 + r() * 0.8), curl = (r() - 0.5) * 1.5, b = []; for (let s = 0; s <= TN; s++) { const u = s / TN, q = a + curl * u * u, d = r0 + u * reach; b.push([Math.cos(q) * d, h0 * Math.pow(1 - u, 1.7) + 0.03 + (big ? Math.sin(u * 7 + k) * 0.05 * u * (1 - u) * 4 : 0), Math.sin(q) * d]); } tendrils.push({ b, a, ph: r() * 6, w: big ? 0.085 + r() * 0.035 : 0.03 + r() * 0.03 }); }
     const idx = []; for (let k = 0; k < COUNT; k++) for (let s = 0; s < TN; s++) for (let q = 0; q < TR; q++) { const o = k * (TN + 1) * TR, a = o + s * TR + q, b = o + s * TR + (q + 1) % TR; idx.push(a, a + TR, b, b, a + TR, b + TR); }
     tGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(COUNT * (TN + 1) * TR * 3), 3)); tGeo.setIndex(idx);
     const m = new THREE.Mesh(tGeo, mat({ color: 0x131113, specular: 0x34383c, shininess: 22, side: THREE.DoubleSide })); m.frustumCulled = false; monster.add(m);
   }
-  const _p = Array.from({ length: TN + 1 }, () => new THREE.Vector3()), _t = new THREE.Vector3(), _a = new THREE.Vector3(), _b = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
+  const _p = Array.from({ length: TN + 1 }, () => new THREE.Vector3()), _t = new THREE.Vector3(), _r = new THREE.Vector3(), _a = new THREE.Vector3(), _b = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
   const crawlStep = (t, trail, crawl, stir) => {
     const pos = tGeo.attributes.position; let v = 0;
+    body.updateMatrix();
     for (const d of tendrils) {
-      for (let s = 0; s <= TN; s++) { const u = s / TN, b = d.b[s], sp = 1 + crawl * 2.5 + stir, w = Math.sin(t * 0.9 * sp + d.ph + u * 4.5) * 0.16 * u, lift = Math.max(0, Math.sin(t * 1.2 * sp + d.ph + u * 3)) * (0.05 + stir * 0.22) * u, pull = Math.sin(t * 3.2 + d.ph) * 0.22 * u * crawl; _p[s].set(b[0] - Math.sin(d.a) * w, b[1] + lift + trail * u * 0.2, b[2] + Math.cos(d.a) * w - trail * u * u * 1.1 + pull); }
+      const o = d.b[0]; _r.set(o[0], o[1], o[2] - 0.04 - trail * Math.pow(Math.max(0, 1.3 - o[1]), 2) * 0.3).applyMatrix4(body.matrix); _r.x -= o[0]; _r.y -= o[1]; _r.z -= o[2]; d.root = [o[0] + _r.x, o[1] + _r.y, o[2] + _r.z];
+      for (let s = 0; s <= TN; s++) { const u = s / TN, b = d.b[s], sp = 1 + crawl * 2.5 + stir, w = Math.sin(t * 0.9 * sp + d.ph + u * 4.5) * 0.16 * u, lift = Math.max(0, Math.sin(t * 1.2 * sp + d.ph + u * 3)) * (0.05 + stir * 0.22) * u, pull = Math.sin(t * 3.2 + d.ph) * 0.22 * u * crawl; const f = (1 - u) * (1 - u); _p[s].set(b[0] - Math.sin(d.a) * w + _r.x * f, b[1] + lift + trail * u * 0.2 + _r.y * f, b[2] + Math.cos(d.a) * w - trail * u * u * 1.1 + pull + _r.z * f); }
       for (let s = 0; s <= TN; s++) { _t.subVectors(_p[Math.min(TN, s + 1)], _p[Math.max(0, s - 1)]).normalize(); _a.crossVectors(_t, UP); if (_a.lengthSq() < 1e-4) _a.set(1, 0, 0); _a.normalize(); _b.crossVectors(_t, _a); const w = d.w * Math.pow(1 - s / TN, 1.15) + 0.004; for (let q = 0; q < TR; q++) { const h = q / TR * 6.283, c = Math.cos(h) * w, e = Math.sin(h) * w; pos.setXYZ(v++, _p[s].x + _a.x * c + _b.x * e, _p[s].y + _a.y * c + _b.y * e, _p[s].z + _a.z * c + _b.z * e); } }
     }
     pos.needsUpdate = true; tGeo.computeVertexNormals();
@@ -114,7 +118,7 @@ export function createLullaby(scene) {
 
   // ---------- poses: [shoulder x, z, elbow x, z, wrist x, z], written for her left; the right mirrors z ----------
   const CRADLE = [[-0.5, -0.42, -1.2, 0.98, -0.5, 0.75], [-0.32, -0.4, -1.42, 0.9, -0.55, 0.7]], REACH = [-1.42, -0.2, -0.14, -0.1, 0.25, 0], LIFT = [-1.5, -0.5, 0, 0.65, 0.1, 0];
-  const M = { group: monster, attack: null }; let facing = 0, hunt = 0, open = 0, lunge = 0, lift = 0, bite = 0, headYaw = 0, armYaw = 0, go = 0; const STRETCH = (2.5 - 0.7) / 2.2;
+  const M = { group: monster, attack: null, parts: { gown: base, body, tendrils } }; let facing = 0, hunt = 0, open = 0, lunge = 0, lift = 0, bite = 0, headYaw = 0, armYaw = 0, go = 0; const STRETCH = (2.5 - 0.7) / 2.2;
   M.grab = (victim) => { M.attack = { t: 0.7, victim, ate: false, screeched: false }; }; M.drop = () => { M.attack = null; }; M.eat = () => { if (M.attack) { M.attack.ate = true; M.attack.t = Math.max(M.attack.t, 2.5); } }; M.faceWorld = (v) => face.getWorldPosition(v);
   M.update = (dt, t, s) => {
     const A = M.attack; if (A) { A.t += dt * (A.ate ? 1 : STRETCH); if (!A.ate) A.t = Math.min(A.t, 2.49); if (A.ate && A.t > 3.6) M.attack = null; } const at = A ? A.t : 0, k = (q) => Math.min(1, dt * q);
