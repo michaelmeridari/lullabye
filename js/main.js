@@ -262,7 +262,7 @@ canvas.addEventListener('mousedown', (e) => {
   if (document.pointerLockElement !== canvas) { canvas.requestPointerLock?.(); return; }
   if (!me.alive || me.held) return;
   if (e.button === 2) { me.block = true; return; }
-  if (e.button === 0 && !me.atk && !me.block && !me.clutch) me.atk = { phase: 'charge', t: 0 };
+  if (e.button === 0 && !me.atk && !me.block && !me.clutch) me.atk = { phase: 'charge', t: 0, chain: performance.now() / 1000 - lastSwingEnd < CHAIN_GAP };
 });
 addEventListener('mouseup', (e) => {
   if (e.button === 2) me.block = false;
@@ -298,7 +298,7 @@ let chainI = 0, lastSwingEnd = -9;
 function release() {
   const heavy = me.atk.t >= ATK.heavyHold, now = performance.now() / 1000;
   let kind = 'r2l';
-  if (!heavy) { chainI = now - lastSwingEnd < CHAIN_GAP ? (chainI + 1) % CHAIN.length : 0; kind = CHAIN[chainI]; }
+  if (!heavy) { chainI = me.atk.chain ? (chainI + 1) % CHAIN.length : 0; kind = CHAIN[chainI]; }
   else chainI = -1;
   me.atk = { phase: 'swing', t: 0, heavy, done: false, kind, from: { ...wpn } };
   snd('swing', heavy ? 'heavy' : 'swing', heavy ? 1 : 0.7);
@@ -435,10 +435,10 @@ const wpn = { ...W0 };
 const L0 = (a, b, k) => a + (b - a) * Math.min(1, k);
 // mid-chain the pipe recovers towards where the next swing starts (a right-to-left swing ends on your left,
 // right where the backhand begins), so the swings run into each other; once the chain lapses, back to rest
-function readyPose() {
-  if (performance.now() / 1000 - lastSwingEnd > CHAIN_GAP || !me.alive) return { ...W0 };
+function readyPose(midSwing = false) {
+  if (!me.alive || (!midSwing && performance.now() / 1000 - lastSwingEnd > CHAIN_GAP)) return { ...W0 };
   const n = SWINGS[CHAIN[(chainI + 1) % CHAIN.length]].s, o = {};
-  for (const k of Object.keys(W0)) o[k] = n[k] + (W0[k] - n[k]) * 0.35;
+  for (const k of Object.keys(W0)) o[k] = n[k] + (W0[k] - n[k]) * 0.15;
   return o;
 }
 // the three arcs: where the pipe starts (s) and where it meets what it hits (i)
@@ -459,8 +459,12 @@ function updateWeapon(dt, t) {
   let g = me.atk ? { ...W0 } : readyPose();
   if (me.block) g = { x: 0.27, y: -0.13, z: -0.54, rx: 0.12, ry: 0, rz: 1.42 };            // held across you, grip right, end to the left
   else if (me.atk && me.atk.phase === 'charge') {
-    const k = Math.min(1, me.atk.t / ATK.heavyHold);                                       // pulled back over the shoulder
-    g = { x: 0.32 + 0.08 * k, y: -0.32 + 0.22 * k, z: -0.55 + 0.15 * k, rx: -0.35 + 0.9 * k, ry: 0, rz: -0.35 - 0.4 * k };
+    // while it could still be a quick swing, the pipe goes to where that swing starts;
+    // only once you've held a while does it draw back over the shoulder for a heavy
+    const nextS = SWINGS[me.atk.chain ? CHAIN[(chainI + 1) % CHAIN.length] : 'r2l'].s;
+    const k = Math.min(1, Math.max(0, (me.atk.t / ATK.heavyHold - 0.55) / 0.45));
+    const heavyP = { x: 0.4, y: -0.1, z: -0.4, rx: 0.55, ry: 0, rz: -0.75 };
+    g = {}; for (const n of Object.keys(W0)) g[n] = nextS[n] + (heavyP[n] - nextS[n]) * k;
     g.x += Math.sin(t * 40) * 0.004 * k;
   } else if (me.atk && me.atk.phase === 'swing') {
     const a = me.atk, w = a.heavy ? ATK.heavy : ATK.light, k = Math.min(1, a.t / w.hitAt), after = a.t - w.hitAt;
@@ -468,7 +472,7 @@ function updateWeapon(dt, t) {
     // from wherever the pipe is, bending through the arc's start, into the blow (accelerating)
     const wind = Math.min(1, a.t / 0.06), ws = wind * wind * (3 - 2 * wind);
     g = lp(a.from ? lp(a.from, P.s, ws) : P.s, P.i, k * k * (3 - 2 * k));
-    const R = readyPose();
+    const R = readyPose(true);   // a swing in progress recovers towards the next one in the chain
     if (after > 0 && a.result === 'miss') {
       // nothing there: it carries on through along the same arc, then you haul it back
       const over = Math.min(1, after / 0.11), len = (a.len || w.len) - w.hitAt, back = Math.max(0, (after - 0.11) / (len - 0.11));
