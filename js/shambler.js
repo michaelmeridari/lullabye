@@ -43,7 +43,7 @@ export const SH = {
   downTime: 5, getUp: 1.0, upHp: 25,  // s on the ground, s to get up, the health it gets up with
   bodyHit: 0.5, glance: 0.5,        // body hits do half (the head takes the full blow); a glancing blow halves again
   gateBuffer: 0,                    // m: the gate is the line; chasing, they follow you right up to it (the outskirts are calm, not safe)
-  roamBuffer: 20,                   // m: and roam no closer to town than this (about 10 m past the outer gate)
+  roamBuffer: 26,                   // m: and roam no closer to town than this (about 16 m past the outer gate, out of earshot of the winches)
   groan: 22,                        // m: the noise it makes when hit (a fight carries)
 };
 

@@ -74,7 +74,7 @@ const makeNoise = (x, z, r, by = net.id, send = true) => {
 };
 
 // ---------- the Lullaby: the AI (host only) and the body everyone sees ----------
-const L = createLullaby(W.spots.gate.x, -30);
+const L = createLullaby(W.spots.gate.x, -45);
 let remoteMonster = null;
 const M = createLullabyModel(scene);
 
@@ -84,7 +84,7 @@ try { Object.assign(enabled, JSON.parse(localStorage.getItem('ly.mods') || '{}')
 $('m-lullaby').checked = enabled.lullaby; $('m-shambler').checked = enabled.shambler;
 
 // ---------- shamblers: packs of three to five that roam the wild, moaning as they go ----------
-const PACKS = [[-22, 3], [-30, 4], [-45, 4], [-60, 5]].map(([z, n], i) => ({ P: createPack(roadX(z) + (i % 2 ? 7 : -7), z), n }));
+const PACKS = [[-34, 3], [-46, 4], [-62, 4], [-80, 5]].map(([z, n], i) => ({ P: createPack(roadX(z) + (i % 2 ? 7 : -7), z), n }));
 const SHS = [];
 PACKS.forEach(({ P, n }, pi) => { for (let k = 0; k < n; k++) { const a = k * 2.4; SHS.push(createShambler(P.x + Math.cos(a) * 1.6, P.z + Math.sin(a) * 1.6, pi)); } });
 SHS.forEach((S, i) => { S.grabber = i % 3 === 1; });   // about a third of them grab
@@ -156,9 +156,9 @@ function addCache(x, z, food, rarity, need, total) {
 {
   let s = 5; const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
   const span = ([a, b]) => a + rnd() * (b - a);
-  for (let i = 0; i < 26; i++) {
-    const z = -W.PASSAGE - 2 - rnd() * 62, x = roadX(z) + (rnd() - 0.5) * 18, food = rnd() < 0.5;
-    const rarity = rollRarity(rnd(), Math.min(1, -z / 70)), R = RARITY[rarity];
+  for (let i = 0; i < 32; i++) {
+    const z = -W.PASSAGE - 2 - rnd() * (-W.bounds.z0 - W.PASSAGE - 4), x = roadX(z) + (rnd() - 0.5) * 18, food = rnd() < 0.5;
+    const rarity = rollRarity(rnd(), Math.min(1, -z / -W.bounds.z0)), R = RARITY[rarity];
     addCache(x, z, food, rarity, span(R.time), Math.round(span(R.total)));
   }
 }

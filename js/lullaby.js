@@ -33,7 +33,7 @@ export const RULES = {
   grabTime: 2.2,            // s it holds you up before it eats you
   rescueWindow: 2.0,        // s into the lift in which a noise elsewhere makes it drop you
   gateBuffer: 0,            // m: the gate itself is the line: anything after you can follow you right up to it
-  wanderBuffer: 22,         // m: when it wanders it keeps this far out, so it isn't loitering at the gate
+  wanderBuffer: 28,         // m: when it wanders it keeps this far out, so it isn't loitering at the gate
 };
 
 // how far each kind of noise carries (m)

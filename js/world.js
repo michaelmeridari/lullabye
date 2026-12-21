@@ -12,7 +12,7 @@
 //   W.blockAt(z)          which block of the road (1 to 7) you're in, 0 in town
 import * as THREE from 'three';
 
-const BLOCK = 10, BLOCKS = 7;
+const BLOCK = 13, BLOCKS = 7;   // m per block: 7 blocks of wild between the gate and the outpost
 export const PASSAGE = 10;  // m: the gatehouse passage runs from the town wall (z 0) out to the outer gate (z -10)
 // the road leaves the outer gate straight, then winds
 export const roadX = (z) => { const u = Math.max(0, -z - PASSAGE); return Math.sin(u / 14) * 6 + Math.sin(u / 5.5) * 1.2; };
@@ -156,7 +156,7 @@ export function buildWorld(scene) {
   const OUTSKIRTS = PASSAGE + 9;   // a clearing in front of the outer gate
   let seed = 11;
   const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-  for (let i = 0; i < 70; i++) {
+  for (let i = 0; i < 95; i++) {
     const z = -3 - rnd() * (BLOCKS * BLOCK - 2), side = rnd() < 0.5 ? -1 : 1;
     const x = roadX(z) + side * (2.6 + rnd() * 16);
     const tree = rnd() < 0.55, bw = 1 + rnd() * 2, bh = 0.6 + rnd() * 1.2, bd = 1 + rnd() * 2;
@@ -190,7 +190,7 @@ export function buildWorld(scene) {
   };
   // route finding for the monsters: A* over a 0.5 m grid of the wild, solid boxes grown by the
   // monster's radius so a route never scrapes a wall. Returns waypoints [{x, z}, ...] or null.
-  const G = 0.5, GX0 = -32, GZ0 = -82, GW = 128, GH = 168;   // covers x -32..32, z -82..2
+  const G = 0.5, GX0 = -32, GZ0 = -(BLOCKS * BLOCK + 16), GW = 128, GH = Math.ceil((2 - GZ0) / G);   // covers x -32..32, the whole road and outpost
   let blocked = null;
   const buildGrid = (r) => {
     blocked = new Uint8Array(GW * GH);
