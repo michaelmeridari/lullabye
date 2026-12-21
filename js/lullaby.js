@@ -31,7 +31,8 @@ export const RULES = {
   radius: 0.5,              // m: its body, for bumping into walls
   huntTime: 15,             // s: a hunt that gets nowhere (a wall in the way) turns into a search
   grabTime: 2.2,            // s it holds you up before it eats you
-  rescueWindow: 2.0,        // s into the lift in which a noise elsewhere makes it drop you
+  rescueWindow: 2.0,
+  spare: 4,                 // s after it drops someone that it leaves them be (time to get up and run)        // s into the lift in which a noise elsewhere makes it drop you
   gateBuffer: 0,            // m: the gate itself is the line: anything after you can follow you right up to it
   wanderBuffer: 38,         // m: when it wanders it keeps this far out, so it isn't loitering at the gate
 };
@@ -103,7 +104,7 @@ export function stepLullaby(L, dt, players, noises, opts = {}) {
     return len - s < 0.3;
   };
   const tryGrab = () => {
-    const v = alive.find((p) => d2(L, p) <= R.reach && canSee(L.x, L.z, p.x, p.z, p.crouch ? R.headCrouch : R.headStand, R.eye));   // never through a wall
+    const v = alive.find((p) => !(L.spared && L.spared.id === p.id && L.clock < L.spared.until) && d2(L, p) <= R.reach && canSee(L.x, L.z, p.x, p.z, p.crouch ? R.headCrouch : R.headStand, R.eye));   // never through a wall
     if (!v) return false;
     L.victim = v.id; L.face = Math.atan2(v.x - L.x, v.z - L.z); L.speed = 0;
     go('grab'); ev.push({ k: 'grab', id: v.id });
@@ -167,6 +168,8 @@ export function stepLullaby(L, dt, players, noises, opts = {}) {
       const rescue = noises.find((n) => n.by !== L.victim && d2(L, n) <= n.r);
       if (rescue && L.t <= R.rescueWindow) {
         ev.push({ k: 'drop', id: L.victim });
+        L.spared = { id: L.victim, until: L.clock + R.spare };
+        if (L.lockId === L.victim) L.lockId = null;
         L.victim = null; L.target = { x: rescue.x, z: rescue.z }; go('hunt');
       } else if (L.t >= R.grabTime) {
         ev.push({ k: 'eat', id: L.victim }); L.eaten.push({ id: L.victim, at: L.clock });

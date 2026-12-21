@@ -151,3 +151,14 @@ test('a sprint in the open does not get you away once it is locked on', () => {
   }
   assert.ok(maxD < 9, 'it kept up (furthest ' + maxD.toFixed(1) + ' m)');
 });
+
+test('a friend makes a noise: it drops you and leaves you be long enough to get away', () => {
+  const L = createLullaby(0, -20);
+  L.mode = 'grab'; L.t = 0.5; L.victim = 'a';
+  const me = { id: 'a', x: 0, z: -18.8, moving: false, crouch: false, alive: true }, friend = { id: 'b', x: 6, z: -20, moving: true, crouch: false, alive: true };
+  const ev = stepLullaby(L, 0.1, [me, friend], [{ x: 6, z: -20, r: 18, by: 'b' }]);
+  assert.ok(ev.some((e) => e.k === 'drop'));
+  let regrab = false;
+  for (let i = 0; i < 20; i++) for (const e of stepLullaby(L, 0.1, [me, friend], [])) if (e.k === 'grab' && e.id === 'a') regrab = true;
+  assert.equal(regrab, false, 'not picked straight back up');
+});
