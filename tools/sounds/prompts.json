@@ -74,5 +74,17 @@
   "gate-slam": {
     "prompt": "A heavy wooden and iron gate dropping shut: chains rattling loose, then a deep booming slam and a clank of a bolt, loud, outdoors, no voices, no music.",
     "seconds": 1.8
+  },
+  "alarm-bell": {
+    "prompt": "A heavy iron alarm bell rung frantically and fast in a small walled town at night, urgent repeated clanging, echoing off stone walls, outdoors, no voices, no music.",
+    "seconds": 6
+  },
+  "trapdoor": {
+    "prompt": "A heavy wooden trapdoor being heaved open or dropped shut, creaking iron hinges and a solid wooden thud, close up, no voices, no music.",
+    "seconds": 1.5
+  },
+  "gate-break": {
+    "prompt": "A heavy wooden gate smashed apart: splintering timber, a loud crack, iron bands snapping and wood crashing to the ground, outdoors, no voices, no music.",
+    "seconds": 2.5
   }
 }
