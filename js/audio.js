@@ -14,6 +14,7 @@ const hz = (m) => 440 * Math.pow(2, (m - 69) / 12);
 
 export function createAudio() {
   let out = null, vol = 1;
+  const lastTake = {};
   let ac = null, songIn, songOut, pan, lp, sfx, sched, next = 0, idx = 0, menace = 0;
   const buf = {};
   const A = { on: false };
@@ -160,7 +161,11 @@ export function createAudio() {
     if (!ac || g <= 0.01) return !!ac;
     const takes = buf[name]; if (!takes || !takes.length) return false;
     const s = ac.createBufferSource(), gn = ac.createGain();
-    s.buffer = takes[Math.floor(Math.random() * takes.length)]; s.playbackRate.value = rate * (0.94 + Math.random() * 0.12);
+    // a random take, but never the same one twice in a row
+    let k = Math.floor(Math.random() * takes.length);
+    if (takes.length > 1 && k === lastTake[name]) k = (k + 1 + Math.floor(Math.random() * (takes.length - 1))) % takes.length;
+    lastTake[name] = k;
+    s.buffer = takes[k]; s.playbackRate.value = rate * (0.94 + Math.random() * 0.12);
     gn.gain.value = g; s.connect(gn);
     if (pos) {
       const p = ac.createPanner(); p.panningModel = 'HRTF'; p.distanceModel = 'inverse'; p.refDistance = 2; p.rolloffFactor = 1.2; p.maxDistance = 60;

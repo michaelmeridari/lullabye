@@ -290,12 +290,18 @@ function lootStep(dt, moving) {
 }
 
 // ---------- melee: tap for a quick swing, hold for a heavy one ----------
-const ATK = { light: { dmg: 25, hitAt: 0.08, len: 0.34, noise: 6 }, heavy: { dmg: 50, hitAt: 0.15, len: 0.55, noise: 9 }, heavyHold: 0.35, reach: 2.4, arc: 0.85 };
+const ATK = { light: { dmg: 25, hitAt: 0.08, len: 0.34, noise: 6 }, heavy: { dmg: 50, hitAt: 0.15, len: 0.55, noise: 9 }, heavyHold: 0.35, reach: 2.4, arc: 0.85, overhead: 35 };
+// quick swings chain: right to left, a backhand left to right, then an overhead chop (keep the rhythm)
+const CHAIN = ['r2l', 'l2r', 'over'], CHAIN_GAP = 0.7;
+let chainI = 0, lastSwingEnd = -9;
 function release() {
-  const heavy = me.atk.t >= ATK.heavyHold;
-  me.atk = { phase: 'swing', t: 0, heavy, done: false };
+  const heavy = me.atk.t >= ATK.heavyHold, now = performance.now() / 1000;
+  let kind = 'r2l';
+  if (!heavy) { chainI = now - lastSwingEnd < CHAIN_GAP ? (chainI + 1) % CHAIN.length : 0; kind = CHAIN[chainI]; }
+  else chainI = 0;
+  me.atk = { phase: 'swing', t: 0, heavy, done: false, kind };
   snd('swing', heavy ? 'heavy' : 'swing', heavy ? 1 : 0.7);
-  kick(heavy ? -0.03 : -0.015, 0.5);                       // the body turns into the swing
+  kick(kind === 'over' ? -0.03 : heavy ? -0.03 : -0.015, kind === 'over' ? 0 : kind === 'l2r' ? -0.5 : 0.5);   // the body turns into the swing
 }
 function strike() {
   const a = me.atk, w = a.heavy ? ATK.heavy : ATK.light;
@@ -309,7 +315,9 @@ function strike() {
   });
   if (best < 0) {                                        // a miss: the swing carries on through, and costs a moment
     a.result = 'miss'; a.len = w.len + (a.heavy ? 0.22 : 0.14);
-    kick(0.012, a.heavy ? 1.1 : 0.7); camKick.yaw += a.heavy ? 0.05 : 0.03;
+    // the miss drags your view the way the swing was going
+    if (a.kind === 'over') kick(0.05, 0);
+    else { kick(0.012, (a.heavy ? 1.1 : 0.7) * (a.kind === 'l2r' ? -1 : 1)); camKick.yaw += (a.heavy ? 0.05 : 0.03) * (a.kind === 'l2r' ? -1 : 1); }
     return;
   }
   a.result = 'hit'; a.hitT = 0; bloodyPipe(a.heavy);
@@ -319,8 +327,9 @@ function strike() {
   hitStop = a.heavy ? 0.13 : 0.075;                       // the world freezes for a beat as it connects
   kick(a.heavy ? 0.06 : 0.035, a.heavy ? 1 : 0.6);
   blood(v.x, v.z, a.heavy);
-  if (net.isHost()) applyHit(best, w.dmg, a.heavy, net.id, me.x, me.z);
-  else net.event('hit', { i: best, dmg: w.dmg, heavy: a.heavy, px: +me.x.toFixed(2), pz: +me.z.toFixed(2) });
+  const dmg = !a.heavy && a.kind === 'over' ? ATK.overhead : w.dmg;   // the chain's last blow lands harder
+  if (net.isHost()) applyHit(best, dmg, a.heavy, net.id, me.x, me.z);
+  else net.event('hit', { i: best, dmg, heavy: a.heavy, px: +me.x.toFixed(2), pz: +me.z.toFixed(2) });
   v.hitT = 0.25; v.hitHeavy = a.heavy;
 }
 
@@ -423,6 +432,12 @@ weapon.position.set(0.32, -0.32, -0.55);
 const W0 = { x: 0.36, y: -0.36, z: -0.55, rx: -0.5, ry: 0, rz: 0.3 };   // resting: held up, end tilted in to the left
 const wpn = { ...W0 };
 const L0 = (a, b, k) => a + (b - a) * Math.min(1, k);
+// the three arcs: where the pipe starts (s) and where it meets what it hits (i)
+const SWINGS = {
+  r2l:  { s: { x: 0.3, y: -0.12, z: -0.6, rx: 0.5, ry: 0, rz: -0.8 }, i: { x: -0.25, y: -0.37, z: -0.6, rx: -1.1, ry: 0, rz: 0.6 } },
+  l2r:  { s: { x: -0.3, y: -0.1, z: -0.6, rx: 0.5, ry: 0, rz: 0.9 },  i: { x: 0.36, y: -0.36, z: -0.6, rx: -1.1, ry: 0, rz: -0.7 } },
+  over: { s: { x: 0.12, y: 0.06, z: -0.45, rx: 1.25, ry: 0, rz: 0.12 }, i: { x: 0.06, y: -0.42, z: -0.62, rx: -1.45, ry: 0, rz: 0.05 } },
+};
 function updateWeapon(dt, t) {
   // blood on the pipe dries off after about 15 s, shrinking away over the last two
   const now = performance.now() / 1000;
@@ -440,19 +455,19 @@ function updateWeapon(dt, t) {
     g.x += Math.sin(t * 40) * 0.004 * k;
   } else if (me.atk && me.atk.phase === 'swing') {
     const a = me.atk, w = a.heavy ? ATK.heavy : ATK.light, k = Math.min(1, a.t / w.hitAt), after = a.t - w.hitAt;
-    // the moment of impact (k = 1), then what happens after depends on whether it connected
-    g = { x: 0.3 - 0.55 * k, y: -0.12 - 0.25 * k, z: -0.6, rx: 0.5 - 1.6 * k, ry: 0, rz: -0.8 + 1.4 * k };
+    const P = SWINGS[a.kind || 'r2l'], lp = (A, B, f) => { const o = {}; for (const n of Object.keys(A)) o[n] = A[n] + (B[n] - A[n]) * Math.min(1, Math.max(0, f)); return o; };
+    g = lp(P.s, P.i, k * k * (3 - 2 * k));                               // start of the arc to the moment of impact
     if (after > 0 && a.result === 'miss') {
-      // nothing there: it carries on through, further across and down, then you haul it back
+      // nothing there: it carries on through along the same arc, then you haul it back
       const over = Math.min(1, after / 0.11), len = (a.len || w.len) - w.hitAt, back = Math.max(0, (after - 0.11) / (len - 0.11));
-      g = { x: -0.25 - 0.3 * over, y: -0.37 - 0.15 * over, z: -0.6 + 0.05 * over, rx: -1.1 - 0.6 * over, ry: 0, rz: 0.6 + 0.5 * over };
-      if (back > 0) g = { x: L0(-0.55, W0.x, back), y: L0(-0.52, W0.y, back), z: -0.55, rx: L0(-1.7, W0.rx, back), ry: 0, rz: L0(1.1, W0.rz, back) };
+      const far = {}; for (const n of Object.keys(P.i)) far[n] = P.i[n] + (P.i[n] - P.s[n]) * 0.35;
+      g = back > 0 ? lp(far, W0, back) : lp(P.i, far, over);
     } else if (after > 0 && a.result === 'hit') {
-      // it connects: the pipe stops dead, jolts back and shudders in your hand
-      const stop = Math.min(1, after / 0.09), back = Math.max(0, (after - 0.09) / (w.len - w.hitAt - 0.09));
-      const jolt = Math.exp(-after * 18), shud = Math.sin(after * 70) * 0.02 * Math.exp(-after * 10);
-      g = { x: 0.3 - 0.55 + 0.06 * jolt * stop + shud, y: -0.37 + 0.05 * jolt + shud, z: -0.6 + 0.06 * jolt, rx: -1.1 + 0.25 * jolt, ry: 0, rz: 0.6 - 0.2 * jolt };
-      if (back > 0) g = { x: L0(g.x, W0.x, back), y: L0(g.y, W0.y, back), z: L0(g.z, W0.z, back), rx: L0(g.rx, W0.rx, back), ry: 0, rz: L0(g.rz, W0.rz, back) };
+      // it connects: the pipe stops dead, jolts back the way it came and shudders in your hand
+      const back = Math.max(0, (after - 0.09) / (w.len - w.hitAt - 0.09));
+      const jolt = Math.exp(-after * 18) * 0.12, shud = Math.sin(after * 70) * 0.02 * Math.exp(-after * 10);
+      g = lp(P.i, P.s, jolt); g.x += shud; g.y += shud;
+      if (back > 0) g = lp(g, W0, back);
     }
   }
   const bob = Math.sin(t * 7.5) * 0.008 * (keys.size ? 1 : 0.2);
@@ -540,7 +555,7 @@ function frame() {
         const lunge = (me.atk.heavy ? 2.2 : 1.2) * dt;
         [me.x, me.z] = W.collide(me.x - Math.sin(me.yaw) * lunge, me.z - Math.cos(me.yaw) * lunge, 0.35);
       }
-      if (me.atk.t >= (me.atk.len || w.len)) me.atk = null;
+      if (me.atk.t >= (me.atk.len || w.len)) { me.atk = null; lastSwingEnd = performance.now() / 1000; }
     } else if (me.atk.t > 1.5) release();               // held too long: it goes anyway
   }
   me.hurtT = Math.max(0, me.hurtT - dt);
