@@ -41,7 +41,7 @@ const me = {
   x: W.spots.spawn.x, z: W.spots.spawn.z, yaw: Math.atan2(W.spots.spawn.x - W.spots.gate.x, W.spots.spawn.z - W.spots.gate.z), pitch: 0, name: 'Wanderer',
   health: 100, hunger: 100, sanity: 100, supplies: 0, food: 0, stones: 3, cap: 10,
   alive: true, crouch: false, held: null, heldT: 0, stepT: 0, muttT: 0, deadT: 0, cause: null,
-  atk: null, block: false, dodge: null, dodgeCd: 0, hurtT: 0, loot: null,
+  atk: null, block: false, dodge: null, dodgeCd: 0, hurtT: 0, loot: null, weapon: 'pipe',
 };
 let generation = Number(localStorage.getItem('ly.gen') || 1);
 const roman = (n) => ['', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'][n] || String(n);
@@ -123,20 +123,49 @@ const remoteMesh = (r) => {
 };
 const removeRemote = (id) => { const m = remoteMeshes.get(id); if (m) { scene.remove(m); remoteMeshes.delete(id); } };
 
-// ---------- caches on the road: food (pale) and supplies (blue-grey), deeper is richer ----------
+// ---------- caches: food (pale) and supplies (blue-grey), in four rarities; rarer ones are more likely deeper out ----------
+// time: how long a full search takes (s); total: what a full search yields; you get it bit by bit as you search
+const RARITY = {
+  common:   { time: [2, 3],   total: [2, 3],  size: [0.45, 0.3, 0.35],  name: 'common' },
+  uncommon: { time: [2, 4],   total: [3, 4],  size: [0.6, 0.38, 0.45],  name: 'uncommon' },
+  rare:     { time: [4, 6],   total: [5, 7],  size: [0.75, 0.45, 0.5],  name: 'rare', glint: 0.35 },
+  er:       { time: [10, 20], total: [8, 12], size: [0.9, 0.5, 0.55],   name: 'exceedingly rare', glint: 1, special: 'axe' },
+};
+const rollRarity = (r, depth) => {                    // depth 0 at the gate .. 1 at the outpost
+  const w = [['common', 0.6 - 0.3 * depth], ['uncommon', 0.28], ['rare', 0.1 + 0.2 * depth], ['er', 0.02 + 0.06 * depth]];
+  let x = r * w.reduce((a, [, v]) => a + v, 0);
+  for (const [k, v] of w) { if ((x -= v) <= 0) return k; }
+  return 'common';
+};
+const glintTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 32; const g = c.getContext('2d'); const gr = g.createRadialGradient(16, 16, 0, 16, 16, 16);
+  gr.addColorStop(0, 'rgba(255,250,225,1)'); gr.addColorStop(0.3, 'rgba(240,225,170,.5)'); gr.addColorStop(1, 'rgba(240,225,170,0)'); g.fillStyle = gr; g.fillRect(0, 0, 32, 32); return new THREE.CanvasTexture(c); })();
 const caches = [];
-function addCache(x, z, food, n) {
-  const m = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.35, 0.4), new THREE.MeshLambertMaterial({ color: food ? 0xc8b88a : 0x7d8a98 }));
-  m.position.set(x, 0.18, z); scene.add(m);
-  caches.push({ m, x, z, food, n, taken: false });
+function addCache(x, z, food, rarity, need, total) {
+  const R = RARITY[rarity], [w, h, d] = R.size;
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshLambertMaterial({ color: food ? 0xc8b88a : 0x7d8a98 }));
+  m.position.set(x, h / 2, z); m.rotation.y = (x * 7.3 + z * 3.1) % 3; scene.add(m);
+  if (rarity !== 'common') {                           // bands of darker trim: the more, the better
+    const trim = new THREE.MeshLambertMaterial({ color: 0x3a3630 });
+    for (let k = 0; k < (rarity === 'uncommon' ? 1 : 2); k++) { const t = new THREE.Mesh(new THREE.BoxGeometry(w * 1.02, h * 0.12, d * 1.02), trim); t.position.y = (k ? 0.25 : -0.2) * h; m.add(t); }
+  }
+  let glint = null;
+  if (R.glint) { glint = new THREE.Sprite(new THREE.SpriteMaterial({ map: glintTex, transparent: true, depthWrite: false, opacity: 0, blending: THREE.AdditiveBlending })); glint.position.set(w * 0.3, h * 0.55, 0); glint.scale.setScalar(0.35 + 0.25 * R.glint); m.add(glint); }
+  caches.push({ m, x, z, food, rarity, need, total, prog: 0, got: 0, glint, taken: false });
 }
 {
   let s = 5; const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
+  const span = ([a, b]) => a + rnd() * (b - a);
   for (let i = 0; i < 26; i++) {
     const z = -4 - rnd() * 66, x = Math.sin(-z / 14) * 6 + (rnd() - 0.5) * 18, food = rnd() < 0.5;
-    addCache(x, z, food, 1 + Math.floor(-z / 25));
+    const rarity = rollRarity(rnd(), Math.min(1, -z / 70)), R = RARITY[rarity];
+    addCache(x, z, food, rarity, span(R.time), Math.round(span(R.total)));
   }
 }
+const updateGlints = (t) => { for (const c of caches) if (c.glint && !c.taken) {
+  const R = RARITY[c.rarity];
+  c.glint.material.opacity = R.special ? 0.35 + 0.55 * Math.max(0, Math.sin(t * 2.3 + c.x)) * (Math.sin(t * 17 + c.z) > -0.6 ? 1 : 0.2)   // a restless flicker
+                                       : 0.25 * Math.max(0, Math.sin(t * 1.4 + c.x * 3)) ** 6;                                         // a glint now and then
+} };
 
 // ---------- events from the others (and the host's monster calls) ----------
 function onEvent(from, k, d) {
@@ -149,6 +178,7 @@ function onEvent(from, k, d) {
     else { const dd = Math.hypot(me.x - monsterView.x, me.z - monsterView.z); if (dd < 25) A.eaten(Math.max(0.15, 1 - dd / 25)); }
   }
   else if (k === 'cache' && d) { const c = caches[d.i]; if (c) { c.taken = true; c.m.visible = false; } }
+  else if (k === 'cachep' && d) { const c = caches[d.i]; if (c && !c.taken) { c.prog = Math.max(c.prog, d.prog); c.got = Math.max(c.got, d.got); } }
   else if (k === 'hit' && d && net.isHost()) applyHit(d.i, d.dmg, d.heavy, from, d.px, d.pz, d.how);
   else if (k === 'flinch' && d) { const v = shView[d.i]; if (v) { if (d.down) A.fx('slam', near(v, 25) * 0.7); v.hitT = 0.25; v.hitHeavy = !!d.heavy; snd(d.dead ? 'sh-die' : 'sh-groan', d.dead ? 'die' : 'groan', 1, v); if (from !== net.id) blood(v.x, v.z, d.heavy); } }
   else if (k === 'roar' && d) { const v = shView[d.i]; if (v) snd('sh-attack', 'roar', 0.9, v); }
@@ -167,7 +197,7 @@ function onEvent(from, k, d) {
       else { snd('claw-hit', 'slam', 1); hurt(SH.damage * armHurt(d), 'shambler', 0.6); kick(0.09, 1.2); }
     } else snd('swing', 'swing', 0.6, d);
   }
-  else if (k === 'loot' && d) addCache(d.x, d.z, false, d.n);
+  else if (k === 'loot' && d) addCache(d.x, d.z, false, d.r || 'common', d.need || 2.5, d.total || 2);
   else if (k === 'clutch' && d) {
     if (me.alive && !me.held && !me.clutch && inGrab(d, me.x, me.z) && !(me.dodge && me.dodge.t < 0.35)) {
       me.clutch = { i: d.i, t: 0, presses: 0, biteT: SH.biteEvery }; me.atk = null; me.block = false;
@@ -199,7 +229,10 @@ function applyHit(i, dmg, heavy, by, px, pz, how) {
     if (e.k === 'groan') makeNoise(S.x, S.z, SH.groan, by);
     if (e.k === 'release') shamblerCall({ k: 'release', d: { i } });
     if (e.k === 'limb') shamblerCall({ k: 'limb', d: { i, limb: e.limb } });
-    if (e.k === 'die' && Math.random() < SH.dropChance) shamblerCall({ k: 'loot', d: { x: +S.x.toFixed(2), z: +S.z.toFixed(2), n: 2 + (i % 2) } });
+    if (e.k === 'die' && Math.random() < SH.dropChance) {
+      const r = Math.random() < 0.25 ? 'uncommon' : 'common', R = RARITY[r], sp = ([a, b]) => a + Math.random() * (b - a);
+      shamblerCall({ k: 'loot', d: { x: +S.x.toFixed(2), z: +S.z.toFixed(2), r, need: +sp(R.time).toFixed(2), total: Math.round(sp(R.total)) } });
+    }
   }
   shamblerCall({ k: 'flinch', d: { i, dead: S.mode === 'dead', down: S.mode === 'down', heavy: !!heavy } });
 }
@@ -238,6 +271,7 @@ function eaten() {
 function respawn() {
   generation++; localStorage.setItem('ly.gen', generation);
   Object.assign(me, { x: W.spots.spawn.x, z: W.spots.spawn.z, yaw: Math.atan2(W.spots.spawn.x - W.spots.gate.x, W.spots.spawn.z - W.spots.gate.z), pitch: 0, health: 100, hunger: 100, sanity: 100, supplies: 0, food: 0, stones: 3, alive: true, held: null, cause: null, atk: null, block: false, dodge: null, clutch: null, loot: null });
+  setWeapon('pipe');   // a new generation starts with a pipe
   $('dead').classList.remove('on');
   say(`${me.name} ${roman(generation)} wakes in the shelter.`);
 }
@@ -277,27 +311,37 @@ addEventListener('mouseup', (e) => {
   if (e.button === 0 && me.atk && me.atk.phase === 'charge') release();
 });
 
-// ---------- looting: hold F; it takes time and makes noise ----------
-const LOOT = { base: 1.0, perUnit: 0.9, noiseFrom: 3, noiseTo: 12, every: 0.7 };   // m: the longer you dig, the further it carries
+const haul = (n, food) => `${n} ${food ? 'food' : n === 1 ? 'supply' : 'supplies'}`;
+// ---------- looting: hold F. You find things as you go: stay longer, get more, make more noise.
+// Let go and you keep what you found; the cache remembers how far it's been searched.
+const LOOT = { noiseFrom: 3, noiseTo: 12, every: 0.7 };   // m: the longer you dig, the further it carries
 function lootStep(dt, moving) {
   const L = me.loot; if (!L) return;
-  const stop = (msg) => { me.loot = null; $('loot').style.opacity = '0'; if (msg) say(msg, 1.2); };
-  if (L.c.taken) return stop('Someone got there first.');
-  if (!keys.has('f')) return stop();
+  const c = L.c;
+  const stop = (msg) => {
+    me.loot = null; $('loot').style.opacity = '0'; if (msg) say(msg, 1.4);
+    if (!c.taken && c.prog > 0) net.event('cachep', { i: caches.indexOf(c), prog: +c.prog.toFixed(2), got: c.got });
+  };
+  if (c.taken) return stop('Someone got there first.');
+  if (!keys.has('f')) return stop(c.got ? `You leave it, with ${haul(L.gained, c.food)}.` : null);
   if (moving || me.atk || me.clutch || me.held || !me.alive || me.hurtT > 0.2) return stop('Interrupted.');
-  L.t += dt; L.noiseT -= dt;
-  if (L.noiseT <= 0) {
-    const f = Math.min(1, L.t / L.need);
-    L.noiseT = LOOT.every; makeNoise(me.x, me.z, LOOT.noiseFrom + (LOOT.noiseTo - LOOT.noiseFrom) * f); snd('rummage', 'swing', 0.35 + 0.4 * f);
+  c.prog = Math.min(c.need, c.prog + dt); L.noiseT -= dt;
+  const f = c.prog / c.need;
+  if (L.noiseT <= 0) { L.noiseT = LOOT.every; makeNoise(me.x, me.z, LOOT.noiseFrom + (LOOT.noiseTo - LOOT.noiseFrom) * f); snd('rummage', 'swing', 0.35 + 0.4 * f); }
+  // what you've turned up so far
+  const due = Math.round(c.total * f) - c.got;
+  for (let k = 0; k < due; k++) {
+    if (me.food + me.supplies >= me.cap) return stop('Your pack is full.');
+    c.got++; L.gained++; if (c.food) me.food++; else me.supplies++;
+    say(`${c.food ? 'Food' : 'Supplies'}: ${L.gained}`, 1);
   }
   $('loot').style.opacity = '1';
-  $('loot').style.setProperty('--p', Math.min(1, L.t / L.need));
-  if (L.t >= L.need) {
-    const c = L.c;
-    if (me.food + me.supplies + c.n > me.cap) return stop('Your pack is full.');
+  $('loot').style.setProperty('--p', f);
+  if (c.prog >= c.need) {
     c.taken = true; c.m.visible = false; net.event('cache', { i: caches.indexOf(c) });
-    if (c.food) me.food += c.n; else me.supplies += c.n;
-    stop(); say(`Found ${c.n} ${c.food ? 'food' : 'supplies'}.`);
+    const R = RARITY[c.rarity];
+    if (R.special === 'axe' && me.weapon !== 'axe') { setWeapon('axe'); stop(); say(`At the bottom: a fire axe. (${haul(L.gained, c.food)} too.)`, 4); snd('block-hit', 'block', 0.6); return; }
+    stop(); say(`Cleared it: ${haul(L.gained, c.food)}.`, 2);
   }
 }
 
@@ -346,7 +390,7 @@ function strike() {
   hitStop = glance ? 0.04 : head ? (a.heavy ? 0.15 : 0.1) : a.heavy ? 0.12 : 0.06;   // the world freezes for a beat as it connects
   kick((a.heavy ? 0.06 : 0.035) * (glance ? 0.5 : 1), (a.heavy ? 1 : 0.6) * (glance ? 0.5 : 1));
   if (!glance) blood(v.x, v.z, head || a.heavy);
-  const dmg = !a.heavy && a.kind === 'over' ? ATK.overhead : w.dmg;   // the chain's last blow lands harder
+  const dmg = (!a.heavy && a.kind === 'over' ? ATK.overhead : w.dmg) * WEAPONS[me.weapon || 'pipe'].dmg;   // the chain's last blow lands harder
   if (net.isHost()) applyHit(best, dmg, a.heavy, net.id, me.x, me.z, how);
   else net.event('hit', { i: best, dmg, heavy: a.heavy, px: +me.x.toFixed(2), pz: +me.z.toFixed(2), how });
   v.hitT = 0.25; v.hitHeavy = a.heavy;
@@ -403,10 +447,10 @@ function use() {
   const near = (p, r = 2.6) => Math.hypot(me.x - p.x, me.z - p.z) < r;
   const c = caches.find((q) => !q.taken && near(q, 1.6));
   if (c) {
-    if (me.food + me.supplies + c.n > me.cap) { say('Your pack is full.'); return; }
+    if (me.food + me.supplies >= me.cap) { say('Your pack is full.'); return; }
     if (me.clutch || me.atk) return;
-    // searching takes time, and it isn't quiet: the richer the cache, the longer you're at it
-    me.loot = { c, t: 0, need: LOOT.base + LOOT.perUnit * c.n, noiseT: 0.3 };
+    me.loot = { c, noiseT: 0.3, gained: 0 };
+    if (!c.prog) say(`A${c.rarity === 'uncommon' ? 'n' : ''} ${RARITY[c.rarity].name} cache.`, 1.5);
     return;
   }
   if (near(W.spots.food, 3)) {
@@ -422,6 +466,25 @@ function use() {
     return;
   }
   if (near(W.spots.plaque, 2.6)) { say(plaque.length ? 'Fallen: ' + plaque.slice(-6).map((p) => p.name).join(', ') : 'The plaque is blank. For now.', 5); }
+}
+
+// ---------- weapons: the pipe you start with; an exceedingly rare cache can hold a fire axe ----------
+const WEAPONS = { pipe: { dmg: 1 }, axe: { dmg: 1.4 } };
+let axeHead = null;
+function setWeapon(w) {
+  me.weapon = w;
+  if (axeHead) { pipe.remove(axeHead); axeHead = null; }
+  if (w === 'axe') {
+    axeHead = new THREE.Group();
+    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.15, 0.025), new THREE.MeshLambertMaterial({ color: 0x8a2018 }));
+    blade.position.set(-0.1, 0, 0); axeHead.add(blade);
+    const edge = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.17, 0.03), new THREE.MeshLambertMaterial({ color: 0xb8b8b0 }));
+    edge.position.set(-0.2, 0, 0); axeHead.add(edge);
+    const spike = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.05, 0.03), new THREE.MeshLambertMaterial({ color: 0x8a2018 }));
+    spike.position.set(0.06, 0, 0); axeHead.add(spike);
+    axeHead.position.y = 0.33; pipe.add(axeHead);
+    pipe.material.color.setHex(0x6a5038);                // a wooden haft
+  } else pipe.material.color.setHex(0x5e5a54);
 }
 
 // ---------- the weapon in your hands: a length of pipe ----------
@@ -697,7 +760,7 @@ function frame() {
     v.moanT -= dt;
     if (v.moanT <= 0) { v.moanT = (v.mode === 'idle' ? 7 : 3.5) + Math.random() * 7; if (Math.hypot(v.x - me.x, v.z - me.z) < 40) snd('sh-moan', 'groan', v.mode === 'idle' ? 0.6 : 0.9, v); }
   });
-  updateDebris(scene, dt);
+  updateDebris(scene, dt); updateGlints(t);
   for (let i = gore.length - 1; i >= 0; i--) {
     const g = gore[i]; g.life -= dt; g.vy -= 9 * dt;
     g.m.position.x += g.vx * dt; g.m.position.y = Math.max(0.02, g.m.position.y + g.vy * dt); g.m.position.z += g.vz * dt;
