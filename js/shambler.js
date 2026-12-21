@@ -39,6 +39,9 @@ export const SH = {
   // limbs: they come off. More often with a heavy hit; now and then one just rots off.
   limbLight: 0.15, limbHeavy: 0.4, headOnKill: 0.35, rotOff: 1 / 240,   // chance a hit / a killing heavy hit / per second roaming
   dropChance: 0.3,                  // not every reg carries something (bosses always do)
+  // they don't stay down: wear one down and it drops, then gets back up unless you finish it
+  downTime: 5, getUp: 1.0, upHp: 25,  // s on the ground, s to get up, the health it gets up with
+  bodyHit: 0.5, glance: 0.5,        // body hits do half (the head takes the full blow); a glancing blow halves again
   gateBuffer: 7,                    // m: they stop this far short of town when chasing
   roamBuffer: 16,                   // m: and roam no closer to town than this
   groan: 22,                        // m: the noise it makes when hit (a fight carries)
@@ -51,6 +54,7 @@ const d2 = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 export function stepShambler(S, dt, players, noises, opts = {}) {
   const ev = [];
   if (S.mode === 'dead') return ev;
+  if (S.mode === 'down' || S.mode === 'getup') { S.clock += dt; S.t += dt; if (S.mode === 'down' && S.t >= SH.downTime) { S.mode = 'getup'; S.t = 0; } else if (S.mode === 'getup' && S.t >= SH.getUp) { S.hp = Math.max(S.hp, SH.upHp); S.mode = 'chase'; S.t = 0; } return ev; }
   const isSafe = opts.isSafe || (() => false), canSee = opts.canSee || (() => true);
   const B = opts.bounds || { x0: -40, x1: 40, z0: -80, z1: 10 };
   S.clock += dt; S.t += dt;
@@ -148,30 +152,48 @@ export function stepShambler(S, dt, players, noises, opts = {}) {
     case 'hold': S.speed = 0; if (S.t >= SH.hold) go('recover'); break;     // hanging on (or grasping at air)
     case 'recover': S.speed = 0; if (S.t >= SH.recover) go('chase'); break;
     case 'stagger': S.speed = 0; if (S.t >= SH.stagger) go('chase'); break;
+    case 'down': S.speed = 0; if (S.t >= SH.downTime) go('getup'); break;          // on the ground, twitching
+    case 'getup': S.speed = 0; if (S.t >= SH.getUp) { S.hp = Math.max(S.hp, SH.upHp); go('chase'); } break;
   }
   return ev;
 }
 
 // A hit lands. Heavy hits during its wind-up stagger it (and cancel the slam).
-export function hitShambler(S, dmg, heavy, by, fromX, fromZ, collide) {
+// how: { zone: 'head' | 'body', glance: true } (no how = a clean blow to the head, full damage)
+export function hitShambler(S, dmg, heavy, by, fromX, fromZ, collide, how = {}) {
   if (S.mode === 'dead') return [];
-  S.hp -= dmg;
+  const rand = Math.random, out = [{ k: 'groan', by }];
+  const head = how.zone !== 'body', glance = !!how.glance;
+  S.target = S.target || { id: by, x: S.x, z: S.z }; S.seenAt = S.clock;
+  const kill = () => {
+    S.hp = 0; S.mode = 'dead'; S.t = 0; S.speed = 0;
+    if (heavy && S.limbs.head && rand() < SH.headOnKill) { S.limbs.head = false; out.push({ k: 'limb', limb: 'head' }); }
+    out.push({ k: 'die' }); return out;
+  };
+  // on the ground: a clean blow to the head (or any heavy) finishes it; anything else keeps it down a little longer
+  if (S.mode === 'down' || S.mode === 'getup') {
+    if ((head && !glance) || heavy) return kill();
+    S.mode = 'down'; S.t = Math.max(0, S.t - 1.5);
+    return out;
+  }
+  S.hp -= dmg * (head ? 1 : SH.bodyHit) * (glance ? SH.glance : 1);
   if (fromX !== undefined) {                       // shoved back, away from the blow
-    const dx = S.x - fromX, dz = S.z - fromZ, d = Math.hypot(dx, dz) || 1, k = heavy ? SH.knockHeavy : SH.knock;
+    const dx = S.x - fromX, dz = S.z - fromZ, d = Math.hypot(dx, dz) || 1, k = (heavy ? SH.knockHeavy : SH.knock) * (glance ? 0.6 : 1);
     let nx = S.x + dx / d * k, nz = S.z + dz / d * k;
     if (collide) [nx, nz] = collide(nx, nz, SH.radius);
     S.x = nx; S.z = nz;
   }
-  S.target = S.target || { id: by, x: S.x, z: S.z }; S.seenAt = S.clock;
-  const rand = Math.random, out = [{ k: 'groan', by }];
-  if (S.hp <= 0) {
-    S.hp = 0; S.mode = 'dead'; S.t = 0; S.speed = 0;
-    if (heavy && S.limbs.head && rand() < SH.headOnKill) { S.limbs.head = false; out.push({ k: 'limb', limb: 'head' }); }
-    out.push({ k: 'die' }); return out;
+  if (!glance && rand() < (heavy ? SH.limbHeavy : SH.limbLight)) { const l = loseLimb(S, rand); if (l) out.push({ k: 'limb', limb: l }); }
+  const freed = S.mode === 'hold';
+  // worn down, or a heavy to the head that sends it sprawling: it goes down (a heavy that lands on a worn-down head kills outright)
+  if (S.hp <= 0 && heavy && head && !glance) return kill();
+  if (S.hp <= 0 || (heavy && !glance)) {
+    S.mode = 'down'; S.t = 0; S.speed = 0; S.hp = Math.max(S.hp, 0);
+    out.push({ k: 'down' }); if (freed) out.push({ k: 'release' });
+    return out;
   }
-  if (rand() < (heavy ? SH.limbHeavy : SH.limbLight)) { const l = loseLimb(S, rand); if (l) out.push({ k: 'limb', limb: l }); }
-  if (heavy || S.mode === 'windup' || S.mode === 'grabwind' || S.mode === 'hold') {   // any hit breaks its swing or its grip
-    const freed = S.mode === 'hold'; S.mode = 'stagger'; S.t = 0;
+  if (S.mode === 'windup' || S.mode === 'grabwind' || S.mode === 'hold') {   // any hit breaks its swing or its grip
+    S.mode = 'stagger'; S.t = 0;
     if (freed) out.push({ k: 'release' });
   }
   else if (S.mode === 'idle') { S.mode = 'chase'; S.t = 0; }
@@ -263,7 +285,7 @@ export function stepPack(P, members, dt, rand, B, roadX) {
 // Bodies don't stand inside each other: push apart any two closer than their size.
 export function separate(all, collide) {
   for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) {
-    const a = all[i], b = all[j]; if (a.mode === 'dead' || b.mode === 'dead') continue;
+    const a = all[i], b = all[j]; if (a.mode === 'dead' || b.mode === 'dead' || a.mode === 'down' || b.mode === 'down') continue;
     const dx = b.x - a.x, dz = b.z - a.z, d = Math.hypot(dx, dz), min = SH.radius * 2;
     if (d >= min) continue;
     const ux = d > 1e-4 ? dx / d : 1, uz = d > 1e-4 ? dz / d : 0, push = (min - d) / 2;

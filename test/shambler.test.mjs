@@ -49,14 +49,38 @@ test('a hit in its wind-up staggers it and there is no swipe', () => {
   assert.equal(ev.length, 0);
 });
 
-test('hitting it makes it groan (loud), and enough hits kill it', () => {
+test('hitting it makes it groan; wear it down and it drops; it has to be finished on the ground', () => {
   const S = createShambler(0, -30);
   let ev = hitShambler(S, 25, false, 'a');
   assert.deepEqual(ev.map((e) => e.k).filter((k) => k !== 'limb'), ['groan']);
+  hitShambler(S, 25, false, 'a');
   ev = hitShambler(S, 25, false, 'a');
-  ev = hitShambler(S, 25, false, 'a');
-  assert.deepEqual(ev.map((e) => e.k).filter((k) => k !== 'limb'), ['groan', 'die']);
+  assert.ok(ev.some((e) => e.k === 'down'), 'worn down: it drops');
+  assert.equal(S.mode, 'down');
+  ev = hitShambler(S, 25, false, 'a', undefined, undefined, undefined, { zone: 'body' });
+  assert.ok(!ev.some((e) => e.k === 'die'), 'a body blow on the ground does not finish it');
+  ev = hitShambler(S, 25, false, 'a', undefined, undefined, undefined, { zone: 'head' });
+  assert.ok(ev.some((e) => e.k === 'die'), 'a blow to the head finishes it');
   assert.equal(run(S, 2, [{ id: 'a', x: 0, z: -31, moving: true, alive: true }]).length, 0, 'the dead do not slam');
+});
+
+test('left on the ground, it gets back up', () => {
+  const S = createShambler(0, -30);
+  S.hp = 10; hitShambler(S, 25, false, 'a');
+  assert.equal(S.mode, 'down');
+  run(S, SH.downTime + SH.getUp + 0.2, []);
+  assert.notEqual(S.mode, 'down'); assert.notEqual(S.mode, 'dead');
+  assert.ok(S.hp >= SH.upHp);
+});
+
+test('body blows do half, glancing ones half again; a heavy knocks it down', () => {
+  const a = createShambler(0, -30), b = createShambler(0, -30), c = createShambler(0, -30);
+  hitShambler(a, 20, false, 'x', undefined, undefined, undefined, { zone: 'head' });
+  hitShambler(b, 20, false, 'x', undefined, undefined, undefined, { zone: 'body' });
+  hitShambler(c, 20, false, 'x', undefined, undefined, undefined, { zone: 'body', glance: true });
+  assert.equal(SH.hp - a.hp, 20); assert.equal(SH.hp - b.hp, 10); assert.equal(SH.hp - c.hp, 5);
+  const d = createShambler(0, -30);
+  assert.ok(hitShambler(d, 10, true, 'x', undefined, undefined, undefined, { zone: 'body' }).some((e) => e.k === 'down'));
 });
 
 test('walking away outpaces it', () => {

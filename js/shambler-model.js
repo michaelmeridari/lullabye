@@ -99,7 +99,8 @@ export function createShamblerModel(scene, seed = 1) {
   const limp = 0.6 + rnd() * 0.5, lean0 = 0.22 + rnd() * 0.15, loll = (rnd() - 0.5) * 0.6, phase = rnd() * 6;
   const ease = (x) => (x < 0 ? 0 : x > 1 ? 1 : x * x * (3 - 2 * x));
 
-  let walk = 0, face = 0, deadT = 0;
+  let walk = 0, face = 0, deadT = 0, downT = 0;
+  const L0 = (a, b, k) => a + (b - a) * k;
   return {
     group: g,
     drop,
@@ -117,6 +118,22 @@ export function createShamblerModel(scene, seed = 1) {
         return;
       }
       deadT = 0;
+      if (v.mode === 'down' || v.mode === 'getup') {
+        // knocked flat: it goes over backwards and lies there, twitching and clawing; then hauls itself up
+        let k;
+        if (v.mode === 'down') { downT += dt; k = ease(downT / 0.35); } else k = 1 - ease(v.t / SH.getUp);
+        const tw = v.mode === 'down' ? Math.sin(t * 13 + phase) * 0.12 * (Math.sin(t * 2.1 + phase) > 0.3 ? 1 : 0.15) : 0;
+        hips.position.y = 0.92 - k * 0.72;
+        torso.rotation.x = L0(lean0, -1.45, k) + tw * 0.3; torso.rotation.z = tw * 0.4;
+        legL.hip.rotation.x = -k * 1.35 + tw; legR.hip.rotation.x = -k * 1.5 - tw * 0.5;
+        legL.kn.rotation.x = k * 0.3; legR.kn.rotation.x = k * 0.5 + Math.max(0, tw);
+        neck.rotation.x = -k * 0.4 + tw; neck.rotation.z = tw;
+        L.sh.rotation.set(L0(-1.2, -2.6, k) + tw * 2, 0, 0.3 * k); R.sh.rotation.set(L0(-1.2, -2.2, k) - tw * 2, 0, -0.3 * k);
+        L.el.rotation.x = -0.6 * k + tw; R.el.rotation.x = -0.3 * k;
+        jaw.rotation.x = 0.3 + Math.max(0, tw) * 2;
+        return;
+      }
+      downT = 0;
       const speed = v.speed || 0, moving = Math.min(1, speed / 0.4);
       walk += dt * (1.2 + speed * 3.3);
       const sw = Math.sin(walk);

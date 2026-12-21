@@ -149,8 +149,8 @@ function onEvent(from, k, d) {
     else { const dd = Math.hypot(me.x - monsterView.x, me.z - monsterView.z); if (dd < 25) A.eaten(Math.max(0.15, 1 - dd / 25)); }
   }
   else if (k === 'cache' && d) { const c = caches[d.i]; if (c) { c.taken = true; c.m.visible = false; } }
-  else if (k === 'hit' && d && net.isHost()) applyHit(d.i, d.dmg, d.heavy, from, d.px, d.pz);
-  else if (k === 'flinch' && d) { const v = shView[d.i]; if (v) { v.hitT = 0.25; v.hitHeavy = !!d.heavy; snd(d.dead ? 'sh-die' : 'sh-groan', d.dead ? 'die' : 'groan', 1, v); if (from !== net.id) blood(v.x, v.z, d.heavy); } }
+  else if (k === 'hit' && d && net.isHost()) applyHit(d.i, d.dmg, d.heavy, from, d.px, d.pz, d.how);
+  else if (k === 'flinch' && d) { const v = shView[d.i]; if (v) { if (d.down) A.fx('slam', near(v, 25) * 0.7); v.hitT = 0.25; v.hitHeavy = !!d.heavy; snd(d.dead ? 'sh-die' : 'sh-groan', d.dead ? 'die' : 'groan', 1, v); if (from !== net.id) blood(v.x, v.z, d.heavy); } }
   else if (k === 'roar' && d) { const v = shView[d.i]; if (v) snd('sh-attack', 'roar', 0.9, v); }
   else if (k === 'alert' && d) { const v = shView[d.i]; if (v) { snd('sh-alert', 'roar', 1.2, v); v.moanT = 4 + Math.random() * 4; } }
   else if (k === 'slam' && d) {
@@ -193,15 +193,15 @@ const snd = (clip, fx, g = 1, pos = null) => {
   if (clip.startsWith('sh-')) g *= ZOMBIE_VOICE; if (!A.play(clip, g, pos ? { x: pos.x, y: 1.5, z: pos.z } : null)) A.fx(fx, pos ? g * near(pos, 30) : g); };
 
 // the host applies hits (its own and those sent by others): the shambler groans, which is loud
-function applyHit(i, dmg, heavy, by, px, pz) {
+function applyHit(i, dmg, heavy, by, px, pz, how) {
   const S = SHS[i]; if (!S || S.mode === 'dead') return;
-  for (const e of hitShambler(S, dmg, heavy, by, px, pz, W.collide)) {
+  for (const e of hitShambler(S, dmg, heavy, by, px, pz, W.collide, how || {})) {
     if (e.k === 'groan') makeNoise(S.x, S.z, SH.groan, by);
     if (e.k === 'release') shamblerCall({ k: 'release', d: { i } });
     if (e.k === 'limb') shamblerCall({ k: 'limb', d: { i, limb: e.limb } });
     if (e.k === 'die' && Math.random() < SH.dropChance) shamblerCall({ k: 'loot', d: { x: +S.x.toFixed(2), z: +S.z.toFixed(2), n: 2 + (i % 2) } });
   }
-  shamblerCall({ k: 'flinch', d: { i, dead: S.mode === 'dead', heavy: !!heavy } });
+  shamblerCall({ k: 'flinch', d: { i, dead: S.mode === 'dead', down: S.mode === 'down', heavy: !!heavy } });
 }
 
 // being held by a grabber: you can't move or swing; mash Space, or a friend hits it
@@ -315,12 +315,12 @@ function release() {
 function strike() {
   const a = me.atk, w = a.heavy ? ATK.heavy : ATK.light;
   makeNoise(me.x, me.z, w.noise);                       // swinging is never quiet
-  let best = -1, bd = Infinity;
+  let best = -1, bd = Infinity, bAng = 0;
   shView.forEach((v, i) => {
     if (!enabled.shambler || v.mode === 'dead') return;
     const d = Math.hypot(v.x - me.x, v.z - me.z); if (d > ATK.reach + SH.radius) return;
     let ang = Math.atan2(v.x - me.x, v.z - me.z) - Math.atan2(-Math.sin(me.yaw), -Math.cos(me.yaw)); ang = Math.atan2(Math.sin(ang), Math.cos(ang));
-    if (Math.abs(ang) < ATK.arc && d < bd) { bd = d; best = i; }
+    if (Math.abs(ang) < ATK.arc && d < bd) { bd = d; best = i; bAng = Math.abs(ang); }
   });
   if (best < 0) {                                        // a miss: the swing carries on through, and costs a moment
     a.result = 'miss'; a.len = w.len + (a.heavy ? 0.18 : 0.07);
@@ -331,14 +331,21 @@ function strike() {
   }
   a.result = 'hit'; a.hitT = 0; bloodyPipe(a.heavy);
   const v = shView[best];
-  snd(a.heavy ? 'hit-heavy' : 'hit-pipe', 'hit', 1);
+  // where it lands: the head (where you're looking, centred on it) or the body; a blow at the edge of the swing only glances
+  const down = v.mode === 'down' || v.mode === 'getup';
+  const aimY = (me.crouch ? 1.05 : 1.55) + Math.tan(me.pitch) * bd;
+  const glance = bAng > ATK.arc * 0.65;
+  const head = !glance && (down ? (aimY < 0.75 && bAng < 0.45) || a.kind === 'over' || a.heavy
+                                : (aimY > 1.35 && aimY < 2.0 && bAng < 0.3) || a.kind === 'over');
+  const how = { zone: head ? 'head' : 'body', glance };
+  snd(head || a.heavy ? 'hit-heavy' : 'hit-pipe', 'hit', glance ? 0.5 : 1);
   makeNoise(me.x, me.z, NOISE.melee);
-  hitStop = a.heavy ? 0.13 : 0.075;                       // the world freezes for a beat as it connects
-  kick(a.heavy ? 0.06 : 0.035, a.heavy ? 1 : 0.6);
-  blood(v.x, v.z, a.heavy);
+  hitStop = glance ? 0.04 : head ? (a.heavy ? 0.15 : 0.1) : a.heavy ? 0.12 : 0.06;   // the world freezes for a beat as it connects
+  kick((a.heavy ? 0.06 : 0.035) * (glance ? 0.5 : 1), (a.heavy ? 1 : 0.6) * (glance ? 0.5 : 1));
+  if (!glance) blood(v.x, v.z, head || a.heavy);
   const dmg = !a.heavy && a.kind === 'over' ? ATK.overhead : w.dmg;   // the chain's last blow lands harder
-  if (net.isHost()) applyHit(best, dmg, a.heavy, net.id, me.x, me.z);
-  else net.event('hit', { i: best, dmg, heavy: a.heavy, px: +me.x.toFixed(2), pz: +me.z.toFixed(2) });
+  if (net.isHost()) applyHit(best, dmg, a.heavy, net.id, me.x, me.z, how);
+  else net.event('hit', { i: best, dmg, heavy: a.heavy, px: +me.x.toFixed(2), pz: +me.z.toFixed(2), how });
   v.hitT = 0.25; v.hitHeavy = a.heavy;
 }
 
