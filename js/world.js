@@ -34,7 +34,8 @@ const label = (text) => {
 
 export function buildWorld(scene) {
   const boxes = [], hatchLeaves = [];
-  let blocked = null;                     // the monsters' route grid (built when first needed, again when a gate moves)
+  let blocked = null;                     // the route grid in use
+  const grids = new Map();                // one per body size (the Lullaby is wider than a shambler); rebuilt when a gate moves
   const grey = (v) => new THREE.MeshLambertMaterial({ color: v });
   const box = (x, y, z, w, h, d, color = 0x8a8a84, solid = true, name) => {
     const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), grey(color));
@@ -138,7 +139,7 @@ export function buildWorld(scene) {
     const shut = k < 0.6 && !broken.inner;
     if (shut && !innerShut) boxes.push(innerBox);
     if (!shut && innerShut) boxes.splice(boxes.indexOf(innerBox), 1);
-    if (shut !== innerShut) blocked = null;          // the monsters' routes change
+    if (shut !== innerShut) grids.clear();          // the monsters' routes change
     innerShut = shut;
   };
   // k: 0 shut .. 1 fully up. It stops people (and sight) until it's well up.
@@ -147,7 +148,7 @@ export function buildWorld(scene) {
     const up = k > 0.65 || broken.outer;
     if (up && !gateUp) boxes.splice(boxes.indexOf(gateBox), 1);
     if (!up && gateUp) boxes.push(gateBox);
-    if (up !== gateUp) blocked = null;
+    if (up !== gateUp) grids.clear();
     gateUp = up;
   };
   const breakGate = (which) => {
@@ -220,7 +221,7 @@ export function buildWorld(scene) {
     const shut = k < 0.5;
     if (shut && !hatchShut) boxes.push(hatchBox);
     if (!shut && hatchShut) boxes.splice(boxes.indexOf(hatchBox), 1);
-    if (shut !== hatchShut) blocked = null;
+    if (shut !== hatchShut) grids.clear();
     hatchShut = shut;
   };
 
@@ -292,7 +293,7 @@ export function buildWorld(scene) {
     return null;
   };
   const path = (ax, az, bx, bz, r = 0.5) => {
-    if (!blocked) buildGrid(r);
+    blocked = grids.get(r); if (!blocked) { buildGrid(r); grids.set(r, blocked); }
     const s = nearestFree(...cell(ax, az)), g = nearestFree(...cell(bx, bz));
     if (!s || !g) return null;
     const N = GW * GH, gs = new Float32Array(N).fill(Infinity), from = new Int32Array(N).fill(-1), closed = new Uint8Array(N);
