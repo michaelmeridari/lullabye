@@ -33,7 +33,7 @@ const label = (text) => {
 };
 
 export function buildWorld(scene) {
-  const boxes = [], hatchLeaves = [];
+  const boxes = [], hatchLeaves = [], stockCrates = [];
   let blocked = null;                     // the route grid in use
   const grids = new Map();                // one per body size (the Lullaby is wider than a shambler); rebuilt when a gate moves
   const grey = (v) => new THREE.MeshLambertMaterial({ color: v });
@@ -192,7 +192,15 @@ export function buildWorld(scene) {
     const tag = (text, z) => { const l = label(text); l.scale.set(1.5, 0.37, 1); l.position.set(X0 + 0.75, 1.6, z); scene.add(l); };
     tag('Stones: 2 supplies', 5); tag('Bandage: 1 supply', 7);
     // the backroom: crates of supplies
-    for (const [x, z, w, h] of [[-13.6, 10.7, 1.1, 0.8], [-12.3, 10.8, 1.0, 1.1], [-13.7, 9.5, 0.9, 0.6], [-8.4, 10.7, 1.0, 0.9]]) box(x, 0, z, w, h, 0.9, 0x6e5c40);
+    // one small crate per supply in stock, stacked against the back wall (up to 24: a full backroom)
+    const crateGeo = new THREE.BoxGeometry(0.5, 0.42, 0.5), crateMat = [grey(0x6e5c40), grey(0x7a6646), grey(0x645236)];
+    let n = 0;
+    for (let lvl = 0; lvl < 3; lvl++) for (let row = 0; row < 2; row++) for (let col = 0; col < 4; col++) {
+      const m = new THREE.Mesh(crateGeo, crateMat[(n * 7 + lvl) % 3]);
+      m.position.set(-14 + col * 0.56 + (lvl % 2) * 0.04, 0.21 + lvl * 0.43, 11.0 - row * 0.56); m.rotation.y = ((n * 37) % 9 - 4) * 0.02;
+      m.visible = false; scene.add(m); stockCrates.push(m); n++;
+    }
+    boxes.push({ x0: -14.35, x1: -11.85, z0: 10.15, z1: 11.35, y0: 0, h: 1.3 });   // the stack's corner: solid either way
     const bl = label('Supplies'); bl.scale.set(1.6, 0.4, 1); bl.position.set(-12.8, 1.9, 10.4); scene.add(bl);
     const lamp = new THREE.PointLight(0xffc98a, 0.7, 7); lamp.position.set(-11, 2.5, 6.5); scene.add(lamp);
     const lamp2 = new THREE.PointLight(0xffc98a, 0.5, 4.5); lamp2.position.set(-11, 2.5, 10); scene.add(lamp2);
@@ -379,7 +387,7 @@ export function buildWorld(scene) {
   };
   const onStairs = (x, z) => x > STAIR.x0 && x < STAIR.x1 && z > STAIR.z0 && z <= STAIR.z1;
   const blockAt = (z) => (z > 0 ? 0 : Math.min(BLOCKS, Math.ceil(-z / BLOCK)));
-  return { isSafe, isSafeLullaby, inPassage, collide, floorAt, canSee, path, boxes, spots, setGate, setInner, spinWinch, PASSAGE, setHatch, breakGate, mendGates, onStairs,
+  return { isSafe, isSafeLullaby, inPassage, collide, floorAt, canSee, path, boxes, spots, setGate, setInner, spinWinch, PASSAGE, setStock: (k) => stockCrates.forEach((m, i) => { m.visible = i < k; }), setHatch, breakGate, mendGates, onStairs,
     gateShut: () => boxes.includes(gateBox), innerShut: () => boxes.includes(innerBox), hatchShut: () => hatchShut, broken,
     hatch: { top: { x: (STAIR.x0 + STAIR.x1) / 2, z: STAIR.z0 - 0.4 }, below: { x: (STAIR.x0 + STAIR.x1) / 2, z: STAIR.z0 + 2.6 }, inside: { x: (STAIR.x0 + STAIR.x1) / 2, z: STAIR.z0 + 2.0 } },
     winches: { inside: { x: 0.55, z: -PASSAGE + 0.75 }, outside: { x: 1.6, z: -PASSAGE - 1.35 }, townIn: { x: 0.55, z: -0.9 }, townOut: { x: 1.6, z: 0.95 } }, door: { x: 0, z: -0.1 }, blockAt, bounds: { x0: -30, x1: 30, z0: -BLOCKS * BLOCK, z1: -0.9 } };   // z1: right up to the wall

@@ -68,7 +68,7 @@ const net = createNet({
 let townFood = 60, plaque = [];
 
 // ---------- taking over as host: the monsters carry on from where everyone last saw them ----------
-let wasHost = false;
+let wasHost = false, stockShown = -1;
 function takeOver() {
   const now = net.isHost();
   if (now && !wasHost && started) {
@@ -1156,6 +1156,7 @@ let monsterView = { x: L.x, z: L.z, face: 0, mode: 'drift', victim: null };
 
 function frame() {
   if (net.isHost() !== wasHost) takeOver();
+  if (shopStock !== stockShown) { stockShown = shopStock; W.setStock(shopStock); }   // the backroom's crates
   const rawDt = Math.min(clock.getDelta(), 0.05), t = clock.elapsedTime;
   requestAnimationFrame(frame);
   const dt = hitStop > 0 ? rawDt * 0.08 : rawDt;
