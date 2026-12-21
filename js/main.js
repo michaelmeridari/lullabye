@@ -672,7 +672,7 @@ function eerieStep(dt, players, noises, wopts) {
   const hidden = (p) => (p.y || 0) < -0.4 || W.onStairs(p.x, p.z) || raid.eerie === 'leave' && W.isSafe(p.x, p.z);
   const ids = new Set(players.filter(hidden).map((p) => p.id));
   const pl = players.map((p) => ids.has(p.id) ? { ...p, alive: false } : p), ns = noises.filter((n) => !ids.has(n.by));
-  const o = { ...wopts, isSafe: () => false, bounds: RAID_B };
+  const o = { ...wopts, isSafe: () => false, bounds: RAID_B, noGiveUp: true };
   for (const e of stepLullaby(L, dt, pl, ns, o)) monsterCall(e);
   return true;
 }

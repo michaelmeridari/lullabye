@@ -118,13 +118,25 @@ export function stepLullaby(L, dt, players, noises, opts = {}) {
     return null;
   };
 
+  // everyone it was after has made it inside: it gives up, and goes back to where it first noticed them
+  if (!alive.length && !opts.noGiveUp && (L.mode === 'hunt' || L.mode === 'search' || L.mode === 'listen' || L.mode === 'lock')) {
+    if (!L.origin) L.origin = { x: L.x, z: Math.max(B.z0 + 5, L.z - 30) };    // (no spot to go back to: away from the walls)
+    L.lockId = null; L.route = null; go('return');
+  }
+
   switch (L.mode) {
+    case 'return': {
+      if (last) { L.target = { x: last.x, z: last.z }; go('listen'); break; }   // someone's out again: it stops
+      if (moveTo(L.origin.x, L.origin.z, R.huntSpeed) || L.t > 40) { L.origin = null; L.wander = null; go('drift'); }
+      break;
+    }
     case 'drift': {
       if (!L.wander || moveTo(L.wander.x, L.wander.z, R.driftSpeed) || L.stuck > 2) {
         L.stuck = 0;
         L.wander = { x: B.x0 + rand() * (B.x1 - B.x0), z: B.z0 + rand() * (B.z1 - R.wanderBuffer - B.z0) };
       }
       const bumped = alive.find((p) => d2(L, p) <= R.bump);
+      if (bumped || last) L.origin = { x: L.x, z: L.z };   // where it first noticed someone: it goes back here when it gives up
       if (bumped) { L.target = { x: bumped.x, z: bumped.z }; go('listen'); }
       else if (last) { L.target = { x: last.x, z: last.z }; go('listen'); }
       break;
@@ -160,7 +172,7 @@ export function stepLullaby(L, dt, players, noises, opts = {}) {
       if (tryGrab()) break;
       const a = L.clock * 0.4, c = L.target || L;
       moveTo(c.x + Math.cos(a) * 2, c.z + Math.sin(a) * 2, R.driftSpeed);
-      if (L.t >= R.searchTime) { L.target = null; go('drift'); }
+      if (L.t >= R.searchTime) { L.target = null; L.origin = null; go('drift'); }
       break;
     }
     case 'grab': {
@@ -183,4 +195,4 @@ export function stepLullaby(L, dt, players, noises, opts = {}) {
 }
 
 // what the song should sound like: 0 calm .. 1 fully distorted (for the audio)
-export const menace = (L) => ({ drift: 0, listen: 0, search: 0.3, hunt: 0.6, lock: 1, grab: 1 })[L.mode] ?? 0;
+export const menace = (L) => ({ drift: 0, listen: 0, search: 0.3, return: 0.2, hunt: 0.6, lock: 1, grab: 1 })[L.mode] ?? 0;

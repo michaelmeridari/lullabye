@@ -170,3 +170,15 @@ test('a gate being battered nearby is no rescue: only another player\'s noise ma
   const ev = stepLullaby(L, 0.1, [me], [{ x: 0, z: -11, r: 20, by: 'gate' }]);
   assert.ok(!ev.some((e) => e.k === 'drop'), 'still holding you');
 });
+
+test('once everyone it was after is safe in town, it goes back to where it first noticed them', () => {
+  const L = createLullaby(0, -40);
+  const safe = (x, z) => z > 0.5;
+  const p = { id: 'a', x: 0, z: -30, moving: true, crouch: false, alive: true };
+  stepLullaby(L, 0.1, [p], [{ x: 0, z: -30, r: 15, by: 'a' }], { isSafe: safe });   // it hears you
+  assert.ok(L.origin, 'remembers where it was');
+  L.mode = 'hunt'; L.x = 0; L.z = -2; L.target = { x: 0, z: -1 };                  // it chased you to the gate
+  p.z = 5;                                                                          // you're inside
+  for (let i = 0; i < 400; i++) stepLullaby(L, 0.1, [p], [], { isSafe: safe });
+  assert.ok(L.z < -35, `went back out (z ${L.z.toFixed(1)})`);
+});
