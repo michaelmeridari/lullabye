@@ -215,7 +215,7 @@ export function buildWorld(scene) {
   boxes.push(hatchBox);
   let hatchShut = true;
   const setHatch = (k) => {               // k: 0 shut .. 1 standing open
-    for (const { g, side } of hatchLeaves) g.rotation.z = side * k * Math.PI / 2 * 0.97;
+    for (const { g, side } of hatchLeaves) g.rotation.z = -side * k * Math.PI / 2 * 0.97;   // up and out, away from the stairs
     const shut = k < 0.5;
     if (shut && !hatchShut) boxes.push(hatchBox);
     if (!shut && hatchShut) boxes.splice(boxes.indexOf(hatchBox), 1);
