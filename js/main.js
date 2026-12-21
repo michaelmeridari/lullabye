@@ -241,6 +241,7 @@ const keys = new Set();
 let debug = false, stats = false;
 addEventListener('keydown', (e) => {
   const k = e.key.toLowerCase();
+  if (e.repeat) { if (k === 'tab' || k === ' ') e.preventDefault(); return; }   // held keys repeat: act once
   if (k === 'tab') { e.preventDefault(); stats = !stats; $('stats').classList.toggle('on', stats); return; }
   if (!started) return;
   keys.add(k);
@@ -298,8 +299,8 @@ function release() {
   const heavy = me.atk.t >= ATK.heavyHold, now = performance.now() / 1000;
   let kind = 'r2l';
   if (!heavy) { chainI = now - lastSwingEnd < CHAIN_GAP ? (chainI + 1) % CHAIN.length : 0; kind = CHAIN[chainI]; }
-  else chainI = 0;
-  me.atk = { phase: 'swing', t: 0, heavy, done: false, kind };
+  else chainI = -1;
+  me.atk = { phase: 'swing', t: 0, heavy, done: false, kind, from: { ...wpn } };
   snd('swing', heavy ? 'heavy' : 'swing', heavy ? 1 : 0.7);
   kick(kind === 'over' ? -0.03 : heavy ? -0.03 : -0.015, kind === 'over' ? 0 : kind === 'l2r' ? -0.5 : 0.5);   // the body turns into the swing
 }
@@ -432,6 +433,14 @@ weapon.position.set(0.32, -0.32, -0.55);
 const W0 = { x: 0.36, y: -0.36, z: -0.55, rx: -0.5, ry: 0, rz: 0.3 };   // resting: held up, end tilted in to the left
 const wpn = { ...W0 };
 const L0 = (a, b, k) => a + (b - a) * Math.min(1, k);
+// mid-chain the pipe recovers towards where the next swing starts (a right-to-left swing ends on your left,
+// right where the backhand begins), so the swings run into each other; once the chain lapses, back to rest
+function readyPose() {
+  if (performance.now() / 1000 - lastSwingEnd > CHAIN_GAP || !me.alive) return { ...W0 };
+  const n = SWINGS[CHAIN[(chainI + 1) % CHAIN.length]].s, o = {};
+  for (const k of Object.keys(W0)) o[k] = n[k] + (W0[k] - n[k]) * 0.35;
+  return o;
+}
 // the three arcs: where the pipe starts (s) and where it meets what it hits (i)
 const SWINGS = {
   r2l:  { s: { x: 0.3, y: -0.12, z: -0.6, rx: 0.5, ry: 0, rz: -0.8 }, i: { x: -0.25, y: -0.37, z: -0.6, rx: -1.1, ry: 0, rz: 0.6 } },
@@ -447,7 +456,7 @@ function updateWeapon(dt, t) {
     else if (age > 13) sm.scale.setScalar(Math.max(0.01, (15 - age) / 2));
   }
   weapon.visible = me.alive && !me.held;
-  let g = { ...W0 };
+  let g = me.atk ? { ...W0 } : readyPose();
   if (me.block) g = { x: 0.27, y: -0.13, z: -0.54, rx: 0.12, ry: 0, rz: 1.42 };            // held across you, grip right, end to the left
   else if (me.atk && me.atk.phase === 'charge') {
     const k = Math.min(1, me.atk.t / ATK.heavyHold);                                       // pulled back over the shoulder
@@ -456,22 +465,26 @@ function updateWeapon(dt, t) {
   } else if (me.atk && me.atk.phase === 'swing') {
     const a = me.atk, w = a.heavy ? ATK.heavy : ATK.light, k = Math.min(1, a.t / w.hitAt), after = a.t - w.hitAt;
     const P = SWINGS[a.kind || 'r2l'], lp = (A, B, f) => { const o = {}; for (const n of Object.keys(A)) o[n] = A[n] + (B[n] - A[n]) * Math.min(1, Math.max(0, f)); return o; };
-    g = lp(P.s, P.i, k * k * (3 - 2 * k));                               // start of the arc to the moment of impact
+    // from wherever the pipe is, bending through the arc's start, into the blow (accelerating)
+    const wind = Math.min(1, a.t / 0.06), ws = wind * wind * (3 - 2 * wind);
+    g = lp(a.from ? lp(a.from, P.s, ws) : P.s, P.i, k * k * (3 - 2 * k));
+    const R = readyPose();
     if (after > 0 && a.result === 'miss') {
       // nothing there: it carries on through along the same arc, then you haul it back
       const over = Math.min(1, after / 0.11), len = (a.len || w.len) - w.hitAt, back = Math.max(0, (after - 0.11) / (len - 0.11));
       const far = {}; for (const n of Object.keys(P.i)) far[n] = P.i[n] + (P.i[n] - P.s[n]) * 0.35;
-      g = back > 0 ? lp(far, W0, back) : lp(P.i, far, over);
+      g = back > 0 ? lp(far, R, back) : lp(P.i, far, over);
     } else if (after > 0 && a.result === 'hit') {
       // it connects: the pipe stops dead, jolts back the way it came and shudders in your hand
       const back = Math.max(0, (after - 0.09) / (w.len - w.hitAt - 0.09));
       const jolt = Math.exp(-after * 18) * 0.12, shud = Math.sin(after * 70) * 0.02 * Math.exp(-after * 10);
       g = lp(P.i, P.s, jolt); g.x += shud; g.y += shud;
-      if (back > 0) g = lp(g, W0, back);
+      if (back > 0) g = lp(g, R, back);
     }
   }
   const bob = Math.sin(t * 7.5) * 0.008 * (keys.size ? 1 : 0.2);
-  const s = Math.min(1, dt * (me.atk && me.atk.phase === 'swing' ? 45 : 14));
+  const inBlow = me.atk && me.atk.phase === 'swing' && me.atk.t < (me.atk.heavy ? ATK.heavy : ATK.light).hitAt + 0.12;
+  const s = Math.min(1, dt * (inBlow ? 40 : 11));
   for (const k of Object.keys(wpn)) wpn[k] += (g[k] - wpn[k]) * s;
   weapon.position.set(wpn.x, wpn.y + bob, wpn.z); weapon.rotation.set(wpn.rx, wpn.ry, wpn.rz);
 }
@@ -736,4 +749,4 @@ function frame() {
 frame();
 
 // for automated tests only: ?debug exposes the state
-if (new URLSearchParams(location.search).has('debug')) window.__ly = { me, L, M, W, SHS, shView, enabled, caches };
+if (new URLSearchParams(location.search).has('debug')) window.__ly = { me, L, M, W, SHS, shView, enabled, caches, wpn };
