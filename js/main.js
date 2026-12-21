@@ -377,12 +377,14 @@ canvas.addEventListener('mousedown', (e) => {
     if (me.guardT > 0 || me.guard < GUARD.raiseAt) { say('Your arms won\'t come up yet.', 0.8); return; }
     me.block = true; return;
   }
+  if (e.button === 0) { me.lmb = true; me.lmbAt = performance.now() / 1000; }
   if (me.guardT > 0) return;   // reeling from a broken guard
   if (e.button === 0 && me.atk && me.atk.phase === 'swing' && !me.block && !me.clutch) { me.atk.queued = true; return; }   // remembered: fires as soon as it can
   if (e.button === 0 && !me.atk && !me.block && !me.clutch) me.atk = { phase: 'charge', t: 0, chain: performance.now() / 1000 - lastSwingEnd < CHAIN_GAP };
 });
 addEventListener('mouseup', (e) => {
   if (e.button === 2) { me.block = false; me.blockHeld = false; }
+  if (e.button === 0) me.lmb = false;
   if (e.button === 0 && me.atk && me.atk.phase === 'charge') release();
 });
 
@@ -1180,7 +1182,12 @@ function frame() {
       const canChain = me.atk.queued && !me.atk.heavy && me.atk.done && me.atk.t >= w.hitAt + (me.atk.result === 'miss' ? 0.38 : 0.32);
       if (canChain || me.atk.t >= (me.atk.len || w.len)) {
         const queued = me.atk.queued; me.atk = null; lastSwingEnd = performance.now() / 1000;
-        if (queued && me.alive && !me.held && !me.clutch && !me.block) { me.atk = { phase: 'charge', t: 0, chain: true }; release(); }
+        if (queued && me.alive && !me.held && !me.clutch && !me.block) {
+          // still holding the button: it charges like a fresh press (counting how long you've held), so letting go
+          // gives the next swing in the chain and holding on gives a heavy. Let go already: the next swing, now.
+          me.atk = { phase: 'charge', t: me.lmb ? Math.max(0, performance.now() / 1000 - me.lmbAt) : 0, chain: true };
+          if (!me.lmb) release();
+        }
       }
     } else if (me.atk.t > 1.5) release();               // held too long: it goes anyway
   }
