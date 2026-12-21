@@ -411,7 +411,7 @@ function updateWeapon(dt, t) {
   }
   weapon.visible = me.alive && !me.held;
   let g = { ...W0 };
-  if (me.block) g = { x: 0.05, y: -0.18, z: -0.5, rx: 0, ry: 0, rz: -1.45 };              // held across you
+  if (me.block) g = { x: 0.27, y: -0.13, z: -0.54, rx: 0.12, ry: 0, rz: 1.42 };            // held across you, grip right, end to the left
   else if (me.atk && me.atk.phase === 'charge') {
     const k = Math.min(1, me.atk.t / ATK.heavyHold);                                       // pulled back over the shoulder
     g = { x: 0.32 + 0.08 * k, y: -0.32 + 0.22 * k, z: -0.55 + 0.15 * k, rx: -0.35 + 0.9 * k, ry: 0, rz: -0.35 - 0.4 * k };
