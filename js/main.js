@@ -41,7 +41,7 @@ const me = {
   x: W.spots.spawn.x, z: W.spots.spawn.z, yaw: Math.atan2(W.spots.spawn.x - W.spots.gate.x, W.spots.spawn.z - W.spots.gate.z), pitch: 0, name: 'Wanderer',
   health: 100, hunger: 100, sanity: 100, supplies: 0, food: 0, stones: 3, cap: 10,
   alive: true, crouch: false, held: null, heldT: 0, stepT: 0, muttT: 0, deadT: 0, cause: null,
-  atk: null, block: false, dodge: null, dodgeCd: 0, hurtT: 0,
+  atk: null, block: false, dodge: null, dodgeCd: 0, hurtT: 0, loot: null,
 };
 let generation = Number(localStorage.getItem('ly.gen') || 1);
 const roman = (n) => ['', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'][n] || String(n);
@@ -192,7 +192,7 @@ function applyHit(i, dmg, heavy, by, px, pz) {
     if (e.k === 'groan') makeNoise(S.x, S.z, SH.groan, by);
     if (e.k === 'release') shamblerCall({ k: 'release', d: { i } });
     if (e.k === 'limb') shamblerCall({ k: 'limb', d: { i, limb: e.limb } });
-    if (e.k === 'die') shamblerCall({ k: 'loot', d: { x: +S.x.toFixed(2), z: +S.z.toFixed(2), n: 2 + (i % 2) } });
+    if (e.k === 'die' && Math.random() < SH.dropChance) shamblerCall({ k: 'loot', d: { x: +S.x.toFixed(2), z: +S.z.toFixed(2), n: 2 + (i % 2) } });
   }
   shamblerCall({ k: 'flinch', d: { i, dead: S.mode === 'dead', heavy: !!heavy } });
 }
@@ -230,7 +230,7 @@ function eaten() {
 }
 function respawn() {
   generation++; localStorage.setItem('ly.gen', generation);
-  Object.assign(me, { x: W.spots.spawn.x, z: W.spots.spawn.z, yaw: Math.atan2(W.spots.spawn.x - W.spots.gate.x, W.spots.spawn.z - W.spots.gate.z), pitch: 0, health: 100, hunger: 100, sanity: 100, supplies: 0, food: 0, stones: 3, alive: true, held: null, cause: null, atk: null, block: false, dodge: null, clutch: null });
+  Object.assign(me, { x: W.spots.spawn.x, z: W.spots.spawn.z, yaw: Math.atan2(W.spots.spawn.x - W.spots.gate.x, W.spots.spawn.z - W.spots.gate.z), pitch: 0, health: 100, hunger: 100, sanity: 100, supplies: 0, food: 0, stones: 3, alive: true, held: null, cause: null, atk: null, block: false, dodge: null, clutch: null, loot: null });
   $('dead').classList.remove('on');
   say(`${me.name} ${roman(generation)} wakes in the shelter.`);
 }
@@ -267,6 +267,27 @@ addEventListener('mouseup', (e) => {
   if (e.button === 2) me.block = false;
   if (e.button === 0 && me.atk && me.atk.phase === 'charge') release();
 });
+
+// ---------- looting: hold F; it takes time and makes noise ----------
+const LOOT = { base: 1.0, perUnit: 0.9, noise: 6, every: 0.7 };
+function lootStep(dt, moving) {
+  const L = me.loot; if (!L) return;
+  const stop = (msg) => { me.loot = null; $('loot').style.opacity = '0'; if (msg) say(msg, 1.2); };
+  if (L.c.taken) return stop('Someone got there first.');
+  if (!keys.has('f')) return stop();
+  if (moving || me.atk || me.clutch || me.held || !me.alive || me.hurtT > 0.2) return stop('Interrupted.');
+  L.t += dt; L.noiseT -= dt;
+  if (L.noiseT <= 0) { L.noiseT = LOOT.every; makeNoise(me.x, me.z, LOOT.noise); snd('rummage', 'swing', 0.5); }
+  $('loot').style.opacity = '1';
+  $('loot').style.setProperty('--p', Math.min(1, L.t / L.need));
+  if (L.t >= L.need) {
+    const c = L.c;
+    if (me.food + me.supplies + c.n > me.cap) return stop('Your pack is full.');
+    c.taken = true; c.m.visible = false; net.event('cache', { i: caches.indexOf(c) });
+    if (c.food) me.food += c.n; else me.supplies += c.n;
+    stop(); say(`Found ${c.n} ${c.food ? 'food' : 'supplies'}.`);
+  }
+}
 
 // ---------- melee: tap for a quick swing, hold for a heavy one ----------
 const ATK = { light: { dmg: 25, hitAt: 0.08, len: 0.34, noise: 6 }, heavy: { dmg: 50, hitAt: 0.15, len: 0.55, noise: 9 }, heavyHold: 0.35, reach: 2.4, arc: 0.85 };
@@ -355,9 +376,10 @@ function use() {
   const c = caches.find((q) => !q.taken && near(q, 1.6));
   if (c) {
     if (me.food + me.supplies + c.n > me.cap) { say('Your pack is full.'); return; }
-    c.taken = true; c.m.visible = false; net.event('cache', { i: caches.indexOf(c) });
-    if (c.food) me.food += c.n; else me.supplies += c.n;
-    say(`Picked up ${c.n} ${c.food ? 'food' : 'supplies'}.`); return;
+    if (me.clutch || me.atk) return;
+    // searching takes time, and it isn't quiet: the richer the cache, the longer you're at it
+    me.loot = { c, t: 0, need: LOOT.base + LOOT.perUnit * c.n, noiseT: 0.3 };
+    return;
   }
   if (near(W.spots.food, 3)) {
     if (me.food > 0) { net.food('donate', me.food); say(`You add ${me.food} food to the store.`); me.food = 0; }
@@ -522,6 +544,7 @@ function frame() {
     } else if (me.atk.t > 1.5) release();               // held too long: it goes anyway
   }
   me.hurtT = Math.max(0, me.hurtT - dt);
+  lootStep(dt, moving);
   if (me.clutch) {
     const c = me.clutch, v = shView[c.i];
     c.t += dt;
@@ -698,4 +721,4 @@ function frame() {
 frame();
 
 // for automated tests only: ?debug exposes the state
-if (new URLSearchParams(location.search).has('debug')) window.__ly = { me, L, M, W, SHS, shView, enabled };
+if (new URLSearchParams(location.search).has('debug')) window.__ly = { me, L, M, W, SHS, shView, enabled, caches };

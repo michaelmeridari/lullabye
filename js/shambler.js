@@ -38,6 +38,7 @@ export const SH = {
   flankDist: 4, flankFrom: 4.5,     // m: flankers aim this far to the side of you until they're this close
   // limbs: they come off. More often with a heavy hit; now and then one just rots off.
   limbLight: 0.15, limbHeavy: 0.4, headOnKill: 0.35, rotOff: 1 / 240,   // chance a hit / a killing heavy hit / per second roaming
+  dropChance: 0.3,                  // not every reg carries something (bosses always do)
   gateBuffer: 7,                    // m: they stop this far short of town when chasing
   roamBuffer: 16,                   // m: and roam no closer to town than this
   groan: 22,                        // m: the noise it makes when hit (a fight carries)
