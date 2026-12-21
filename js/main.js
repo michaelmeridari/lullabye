@@ -120,6 +120,7 @@ const remoteMesh = (r) => {
     const b = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 1.5, 8), new THREE.MeshLambertMaterial({ color: 0xa8a49a }));
     b.position.y = 0.85; m.add(b);
     const h = new THREE.Mesh(new THREE.SphereGeometry(0.22, 8, 6), new THREE.MeshLambertMaterial({ color: 0xb8b0a0 })); h.position.y = 1.8; m.add(h);
+    m.userData.body = b; m.userData.head = h; m.userData.low = 0;
     m.userData.tag = nameTag(r.name); m.userData.tag.position.y = 2.3; m.add(m.userData.tag); m.userData.tagName = r.name;
     scene.add(m); remoteMeshes.set(r.id, m);
   }
@@ -1377,6 +1378,9 @@ function frame() {
     const d = net.sample(r); if (!d) continue;
     const m = remoteMesh(r);
     m.position.set(d.x, d.y || 0, d.z); m.rotation.y = d.yaw; m.visible = d.alive !== false && !seeThings;
+    // crouching: the pawn squats down (and its name tag with it)
+    const U = m.userData; U.low += ((d.cr ? 1 : 0) - U.low) * Math.min(1, dt * 10);
+    const sq = 1 - 0.35 * U.low; U.body.scale.y = sq; U.body.position.y = 0.85 * sq; U.head.position.y = 1.8 - 0.62 * U.low; U.tag.position.y = 2.3 - 0.62 * U.low;
     // out of your mind: your friends look like them (only to you), shambling and moaning
     if (seeThings && !m.userData.fake) m.userData.fake = createShamblerModel(scene, 40 + remoteMeshes.size);
     const fk = m.userData.fake;
