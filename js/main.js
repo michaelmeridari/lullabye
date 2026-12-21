@@ -336,7 +336,7 @@ function eaten() {
 }
 function respawn() {
   generation++; localStorage.setItem('ly.gen', generation);
-  Object.assign(me, { x: W.spots.spawn.x, z: W.spots.spawn.z, y: W.floorAt(W.spots.spawn.x, W.spots.spawn.z, -3), yaw: 0, pitch: 0, health: 100, hunger: 100, sanity: 100, supplies: 0, food: 0, stones: 3, alive: true, held: null, cause: null, atk: null, block: false, guard: 100, guardT: 0, dodge: null, clutch: null, loot: null, raidBorn: raid.on });
+  Object.assign(me, { x: W.spots.spawn.x, z: W.spots.spawn.z, y: W.floorAt(W.spots.spawn.x, W.spots.spawn.z, -3), yaw: 0, pitch: 0, health: 100, hunger: 100, sanity: 100, supplies: 0, food: 0, stones: 3, bandages: 0, bandaging: null, alive: true, held: null, cause: null, atk: null, block: false, guard: 100, guardT: 0, dodge: null, clutch: null, loot: null, raidBorn: raid.on });
   setWeapon('pipe');   // a new generation starts with a pipe
   $('dead').classList.remove('on');
   say(`${me.name} ${roman(generation)} wakes in the shelter.`);
@@ -360,6 +360,7 @@ addEventListener('keydown', (e) => {
   if (k === ' ') { e.preventDefault(); dodge(); }   // (jumps)
   if (k === 'r') startRepair();
   if (k === 't') take();
+  if (k === 'b') bandage();
 });
 addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
 addEventListener('blur', () => keys.clear());
@@ -867,7 +868,7 @@ function use() {
     return;
   }
   if (me.y > -0.5 && near(W.spots.buyBandage, 1.2)) {
-    if (me.health >= 100) say('You\'re not hurt.', 1.2); else if (shopStock >= 1) stockOp(-1, 'bandage'); else say('The backroom is empty.', 2);
+    if (me.bandages >= BANDAGE.max) say(`You can carry ${BANDAGE.max} bandages.`, 1.5); else if (shopStock >= 1) stockOp(-1, 'bandage'); else say('The backroom is empty.', 2);
     return;
   }
   if (me.y > -0.5 && near(W.spots.shop, 2)) {
@@ -903,9 +904,24 @@ function applyStash(who, what, n) {        // the host
   if (n < 0) shamblerCall({ k: 'given', d: { id: who, what, n: -n } });
 }
 function given(d) {
-  if (d.what === 'bandage') { me.health = Math.min(100, me.health + 30); say('A bandage, from the town\'s stock.'); }
+  if (d.what === 'bandage') { me.bandages = Math.min(BANDAGE.max, (me.bandages || 0) + 1); say(`A bandage for your pack (${me.bandages}). B to use it.`, 2); }
   else if (d.what === 'stones') { me.stones += 3; say('Three stones, for two of the town\'s supplies.'); }
   else { me[d.what] += d.n; say(`You take ${haul(d.n, d.what === 'food')}.`, 1.2); }
+}
+// bandages: carried (up to 3) and put on with B, anywhere. It takes a couple of seconds standing still.
+const BANDAGE = { max: 3, time: 2, heal: 30 };
+function bandage() {
+  if (!me.alive || me.held || me.clutch || me.atk || me.bandaging) return;
+  if (!me.bandages) return say('No bandages. The shop has them.', 1.5);
+  if (me.health >= 100) return say('You\'re not hurt.', 1.2);
+  me.bandaging = { t: 0 }; say('Bandaging...', 1.2);
+}
+function bandageStep(dt, moving) {
+  const B = me.bandaging; if (!B) return;
+  const stop = (msg) => { me.bandaging = null; $('loot').style.opacity = '0'; if (msg) say(msg, 1.2); };
+  if (moving || me.atk || me.clutch || me.held || !me.alive || me.hurtT > 0.2) return stop('Interrupted.');
+  B.t += dt; $('loot').style.opacity = '1'; $('loot').style.setProperty('--p', Math.min(1, B.t / BANDAGE.time));
+  if (B.t >= BANDAGE.time) { me.bandages--; me.health = Math.min(100, me.health + BANDAGE.heal); stop(`Bandaged. (${me.bandages} left)`); }
 }
 function take() {
   if (!me.alive || me.held) return;
@@ -1142,7 +1158,7 @@ function frame() {
     }
   }
   // dodging: 3 m in a quarter of a second
-  me.dodgeCd -= dt; jumpStep(dt); guardStep(dt); repairStep(dt, moving);
+  me.dodgeCd -= dt; jumpStep(dt); guardStep(dt); repairStep(dt, moving); bandageStep(dt, moving);
   if (me.dodge) {
     me.dodge.t += dt;
     if (me.dodge.t < 0.25 && me.alive && !me.held) [me.x, me.z] = W.collide(me.x + me.dodge.dx * 12 * dt, me.z + me.dodge.dz * 12 * dt, 0.35, me.y);
@@ -1411,7 +1427,7 @@ function frame() {
   let nearSh = null, nsd = Infinity;
   shView.forEach((v) => { const d = Math.hypot(v.x - me.x, v.z - me.z); if (v.mode !== 'gone' && v.mode !== 'dead' && d < nsd) { nsd = d; nearSh = v; } });
   if (debug) $('debug').textContent = (enabled.shambler && nearSh ? `Shambler: ${nearSh.mode}  ${nsd.toFixed(1)} m  hp ${nearSh.hp | 0}\n` : '') + (monsterView.on === 0 ? 'Lullaby: off' : `Lullaby: ${monsterView.mode}  ${md.toFixed(1)} m  ${W.canSee(monsterView.x, monsterView.z, me.x, me.z, me.crouch ? RULES.headCrouch : RULES.headStand, RULES.eye) ? 'in sight' : 'hidden'}`) + `  ${net.isHost() ? '(you run them)' : ''}\nblock ${W.blockAt(me.z)}  ${me.crouch ? 'crouching' : ''}  ${net.online ? 'online, ' + (net.remotes.size + 1) + ' here' : 'offline'}`;
-  if (stats) $('stats').textContent = `${me.name}${generation > 1 ? ' ' + roman(generation) : ''}\nhealth ${me.health | 0}  hunger ${me.hunger | 0}  sanity ${me.sanity | 0}\nfood ${me.food}  supplies ${me.supplies}  (cap ${me.cap})  stones ${me.stones}\ntown food store ${townFood | 0}  town supplies ${shopStock}  shelter stash ${stash.food} food, ${stash.supplies} supplies\nouter gate ${gateNote('outer')}  town gate ${gateNote('inner')}${raid.on ? '\nRAID' + (net.isHost() ? ` ${Math.max(0, RAID.len - raid.t) | 0}s left` : '') : ''}`;
+  if (stats) $('stats').textContent = `${me.name}${generation > 1 ? ' ' + roman(generation) : ''}\nhealth ${me.health | 0}  hunger ${me.hunger | 0}  sanity ${me.sanity | 0}\nfood ${me.food}  supplies ${me.supplies}  (cap ${me.cap})  stones ${me.stones}  bandages ${me.bandages || 0}\ntown food store ${townFood | 0}  town supplies ${shopStock}  shelter stash ${stash.food} food, ${stash.supplies} supplies\nouter gate ${gateNote('outer')}  town gate ${gateNote('inner')}${raid.on ? '\nRAID' + (net.isHost() ? ` ${Math.max(0, RAID.len - raid.t) | 0}s left` : '') : ''}`;
   // the air: lighter inside the walls, thickest on the bare outskirts, then the ordinary fog of the wild
   {
     const z = me.z, town = Math.max(0, Math.min(1, (z - 0.5) / 3));
