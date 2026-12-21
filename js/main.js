@@ -156,7 +156,14 @@ function onEvent(from, k, d) {
   else if (k === 'slam' && d) {
     if (me.alive && !me.held && inSlam(d, me.x, me.z)) {
       if (me.dodge && me.dodge.t < 0.35) { say('Dodged.', 1); snd('swing', 'swing', 0.5, d); }
-      else if (me.block) { snd('block-hit', 'block', 1); hurt(SH.damage * SH.blocked * armHurt(d), 'shambler', 0.3); kick(0.04, 0.6); }
+      else if (me.block) {
+        // you take it on the pipe: a clang and a thud, the world catches for a beat, you're shoved back half a step
+        snd('block-hit', 'block', 1); A.fx('hit', 0.6);
+        hurt(SH.damage * SH.blocked * armHurt(d), 'shambler', 0.15);
+        kick(0.07, 1.0); hitStop = Math.max(hitStop, 0.07); me.blockHitT = 0.3;
+        const dx = me.x - d.x, dz = me.z - d.z, dl = Math.hypot(dx, dz) || 1;
+        me.shove = { x: dx / dl, z: dz / dl, t: 0 };
+      }
       else { snd('claw-hit', 'slam', 1); hurt(SH.damage * armHurt(d), 'shambler', 0.6); kick(0.09, 1.2); }
     } else snd('swing', 'swing', 0.6, d);
   }
@@ -458,7 +465,11 @@ function updateWeapon(dt, t) {
   }
   weapon.visible = me.alive && !me.held;
   let g = me.atk ? { ...W0 } : readyPose();
-  if (me.block) g = { x: 0.27, y: -0.13, z: -0.54, rx: 0.12, ry: 0, rz: 1.42 };            // held across you, grip right, end to the left
+  if (me.block) {
+    g = { x: 0.27, y: -0.13, z: -0.54, rx: 0.12, ry: 0, rz: 1.42 };
+    const j = (me.blockHitT || 0) / 0.3;                        // a blow on the pipe: driven back at you, shuddering
+    if (j > 0) { g.z += 0.12 * j; g.y -= 0.06 * j; g.rz += Math.sin(j * 40) * 0.08 * j; g.x += Math.sin(j * 33) * 0.015 * j; }
+  }            // held across you, grip right, end to the left
   else if (me.atk && me.atk.phase === 'charge') {
     // while it could still be a quick swing, the pipe goes to where that swing starts;
     // only once you've held a while does it draw back over the shoulder for a heavy
@@ -489,7 +500,7 @@ function updateWeapon(dt, t) {
   }
   const bob = Math.sin(t * 7.5) * 0.008 * (keys.size ? 1 : 0.2);
   const inBlow = me.atk && me.atk.phase === 'swing' && me.atk.t < (me.atk.heavy ? ATK.heavy : ATK.light).hitAt + 0.12;
-  const s = Math.min(1, dt * (inBlow ? 40 : 11));
+  const s = Math.min(1, dt * (inBlow || me.blockHitT > 0 ? 40 : 11));
   for (const k of Object.keys(wpn)) wpn[k] += (g[k] - wpn[k]) * s;
   weapon.position.set(wpn.x, wpn.y + bob, wpn.z); weapon.rotation.set(wpn.rx, wpn.ry, wpn.rz);
 }
@@ -563,6 +574,9 @@ function frame() {
     if (me.dodge.t < 0.25 && me.alive && !me.held) [me.x, me.z] = W.collide(me.x + me.dodge.dx * 12 * dt, me.z + me.dodge.dz * 12 * dt, 0.35);
     if (me.dodge.t > 0.45) me.dodge = null;
   }
+  // shoved back by a blocked blow
+  if (me.shove) { me.shove.t += dt; if (me.shove.t < 0.15) [me.x, me.z] = W.collide(me.x + me.shove.x * 3 * dt, me.z + me.shove.z * 3 * dt, 0.35); else me.shove = null; }
+  me.blockHitT = Math.max(0, (me.blockHitT || 0) - rawDt);
   // attacking
   if (me.atk) {
     me.atk.t += dt;
