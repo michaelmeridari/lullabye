@@ -14,7 +14,7 @@ import { createLullaby, stepLullaby, NOISE, RULES, menace } from './lullaby.js';
 import { createAudio } from './audio.js';
 import { createLullabyModel } from './lullaby-model.js';
 import { createShambler, stepShambler, hitShambler, inSlam, inGrab, alertPack, createPack, stepPack, separate, assignFlanks, shoveShambler, SH } from './shambler.js';
-import { createShamblerModel } from './shambler-model.js';
+import { createShamblerModel, updateDebris } from './shambler-model.js';
 import { roadX } from './world.js';
 
 // ---------- renderer: PS1, 240 lines, chunky pixels, heavy fog ----------
@@ -156,8 +156,8 @@ function onEvent(from, k, d) {
   else if (k === 'slam' && d) {
     if (me.alive && !me.held && inSlam(d, me.x, me.z)) {
       if (me.dodge && me.dodge.t < 0.35) { say('Dodged.', 1); snd('swing', 'swing', 0.5, d); }
-      else if (me.block) { snd('block-hit', 'block', 1); hurt(SH.damage * SH.blocked, 'shambler', 0.3); kick(0.04, 0.6); }
-      else { snd('claw-hit', 'slam', 1); hurt(SH.damage, 'shambler', 0.6); kick(0.09, 1.2); }
+      else if (me.block) { snd('block-hit', 'block', 1); hurt(SH.damage * SH.blocked * armHurt(d), 'shambler', 0.3); kick(0.04, 0.6); }
+      else { snd('claw-hit', 'slam', 1); hurt(SH.damage * armHurt(d), 'shambler', 0.6); kick(0.09, 1.2); }
     } else snd('swing', 'swing', 0.6, d);
   }
   else if (k === 'loot' && d) addCache(d.x, d.z, false, d.n);
@@ -167,11 +167,18 @@ function onEvent(from, k, d) {
       snd('claw-hit', 'slam', 0.7); kick(0.05, 1); say('Grabbed! Mash Space to break free.', 2);
     } else snd('swing', 'swing', 0.5, d);
   }
+  else if (k === 'limb' && d) {
+    const v = shView[d.i]; if (!v || !shModels[d.i]) return;
+    shModels[d.i].drop(d.limb); blood(v.x, v.z, true);
+    snd('hit-heavy', 'hit', 0.35, v);
+  }
   else if (k === 'free' && d && net.isHost()) { const S = SHS[d.i]; if (S) shoveShambler(S); }
   else if (k === 'release' && d) { if (me.clutch && me.clutch.i === d.i) letGo('A friend knocked it off you.'); }
 }
 const monsterCall = (e) => { net.event(e.k, { id: e.id }); onEvent(net.id, e.k, { id: e.id }); };
 
+// fewer arms, weaker swipe: with none left it can only lunge and butt at you
+const armHurt = (d) => (d.arms === undefined || d.arms >= 2 ? 1 : d.arms === 1 ? 0.6 : 0.35);
 const near = (p, range) => Math.max(0, 1 - Math.hypot(me.x - p.x, me.z - p.z) / range);   // loudness by distance
 // a recorded clip from a place (or in your head), else the made-on-the-spot stand-in
 const ZOMBIE_VOICE = 0.5;   // how loud the shamblers' moans, wails and groans are
@@ -184,6 +191,7 @@ function applyHit(i, dmg, heavy, by, px, pz) {
   for (const e of hitShambler(S, dmg, heavy, by, px, pz, W.collide)) {
     if (e.k === 'groan') makeNoise(S.x, S.z, SH.groan, by);
     if (e.k === 'release') shamblerCall({ k: 'release', d: { i } });
+    if (e.k === 'limb') shamblerCall({ k: 'limb', d: { i, limb: e.limb } });
     if (e.k === 'die') shamblerCall({ k: 'loot', d: { x: +S.x.toFixed(2), z: +S.z.toFixed(2), n: 2 + (i % 2) } });
   }
   shamblerCall({ k: 'flinch', d: { i, dead: S.mode === 'dead', heavy: !!heavy } });
@@ -563,6 +571,7 @@ function frame() {
       const before = S.mode;
       for (const e of stepShambler(S, dt, players, noises, shopts)) {
         if (e.k === 'slam') shamblerCall({ k: 'slam', d: { i, x: +e.x.toFixed(2), z: +e.z.toFixed(2), face: +e.face.toFixed(3) } });
+        if (e.k === 'limb') shamblerCall({ k: 'limb', d: { i, limb: e.limb } });
         if (e.k === 'clutch') shamblerCall({ k: 'clutch', d: { i, x: +e.x.toFixed(2), z: +e.z.toFixed(2), face: +e.face.toFixed(3) } });
         // the wail wakes the pack, and carries far enough to bring the Lullaby (to whoever they spotted)
         if (e.k === 'alert') { shamblerCall({ k: 'alert', d: { i } }); alertPack(SHS, S, e.target); makeNoise(S.x, S.z, NOISE.wail, e.target.id); }
@@ -571,7 +580,7 @@ function frame() {
       const v = shView[i]; if (v.mode !== S.mode) v.t = 0;
       Object.assign(v, { x: S.x, z: S.z, face: S.face, mode: S.mode, t: S.t, hp: S.hp, speed: S.speed });
     });
-    net.sendMonsters({ l: enabled.lullaby ? monsterView : null, s: enabled.shambler ? SHS.map((S) => [+S.x.toFixed(2), +S.z.toFixed(2), +S.face.toFixed(2), S.mode, S.hp, +S.speed.toFixed(2)]) : [] });
+    net.sendMonsters({ l: enabled.lullaby ? monsterView : null, s: enabled.shambler ? SHS.map((S) => [+S.x.toFixed(2), +S.z.toFixed(2), +S.face.toFixed(2), S.mode, S.hp, +S.speed.toFixed(2), ['foreL', 'foreR', 'armL', 'armR', 'head'].reduce((a, n, b) => a | (S.limbs[n] ? 1 << b : 0), 0)]) : [] });
   } else {
     if (remoteMonster) {
       const k = Math.min(1, dt * 8);
@@ -583,7 +592,7 @@ function frame() {
       const k = Math.min(1, dt * 8);
       v.x += (r[0] - v.x) * k; v.z += (r[1] - v.z) * k; v.face = r[2];
       if (v.mode !== r[3]) { v.mode = r[3]; v.t = 0; } else v.t += dt;
-      v.hp = r[4]; v.speed = r[5];
+      v.hp = r[4]; v.speed = r[5]; if (r[6] !== undefined) shModels[i].sync(r[6]);
     });
   }
   M.group.visible = !!monsterView.on || monsterView.on === undefined;
@@ -604,6 +613,7 @@ function frame() {
     v.moanT -= dt;
     if (v.moanT <= 0) { v.moanT = (v.mode === 'idle' ? 7 : 3.5) + Math.random() * 7; if (Math.hypot(v.x - me.x, v.z - me.z) < 40) snd('sh-moan', 'groan', v.mode === 'idle' ? 0.6 : 0.9, v); }
   });
+  updateDebris(scene, dt);
   for (let i = gore.length - 1; i >= 0; i--) {
     const g = gore[i]; g.life -= dt; g.vy -= 9 * dt;
     g.m.position.x += g.vx * dt; g.m.position.y = Math.max(0.02, g.m.position.y + g.vy * dt); g.m.position.z += g.vz * dt;

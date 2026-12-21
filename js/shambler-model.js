@@ -5,6 +5,23 @@
 import * as T from 'three';
 import { SH } from './shambler.js';
 
+// Limbs that came off lie about for a minute, then go.
+const debris = [];
+export function updateDebris(scene, dt) {
+  for (let i = debris.length - 1; i >= 0; i--) {
+    const d = debris[i]; d.life -= dt;
+    if (!d.rest) {
+      d.vy -= 9.5 * dt; d.m.position.x += d.vx * dt; d.m.position.y += d.vy * dt; d.m.position.z += d.vz * dt;
+      d.m.rotation.x += d.sx * dt; d.m.rotation.z += d.sz * dt;
+      if (d.m.position.y <= d.floor) {                       // it hits the ground: a bounce, then it lies there
+        d.m.position.y = d.floor; d.vy *= -0.25; d.vx *= 0.5; d.vz *= 0.5; d.sx *= 0.4; d.sz *= 0.4;
+        if (Math.abs(d.vy) < 0.6) { d.rest = true; d.m.rotation.x = Math.round(d.m.rotation.x / (Math.PI / 2)) * (Math.PI / 2); d.m.rotation.z = Math.PI / 2 * (d.sz > 0 ? 1 : -1); }
+      }
+    }
+    if (d.life <= 0) { scene.remove(d.m); debris.splice(i, 1); }
+  }
+}
+
 export function createShamblerModel(scene, seed = 1) {
   let s = seed * 9301 + 49297; const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647);
   const tint = (base, v) => { const c = new T.Color(base); c.offsetHSL(0, 0, (rnd() - 0.5) * v); return c; };
@@ -29,9 +46,48 @@ export function createShamblerModel(scene, seed = 1) {
     const el = new T.Group(); el.position.y = -0.32; sh.add(el);
     el.add(limb(0.085, 0.3, skin));
     const hand = new T.Mesh(new T.BoxGeometry(0.1, 0.14, 0.05), skin); hand.position.y = -0.36; el.add(hand);
-    return { sh, el };
+    return { sh, el, side };
   };
   const L = arm(-1), R = arm(1);
+  // stumps: dark, wet ends shown where something came off
+  const stump = (parent, y) => { const m = new T.Mesh(new T.BoxGeometry(0.1, 0.05, 0.1), wound); m.position.y = y; m.visible = false; parent.add(m); return m; };
+  const stumps = { armL: stump(L.sh, -0.32), armR: stump(R.sh, -0.32) };
+  const lost = new Set();
+  const parts = { foreL: L.el, foreR: R.el, armL: L.sh, armR: R.sh, head: neck };
+  // the bit that flies off: a copy of the part, thrown out into the world
+  const throwOff = (limb) => {
+    const src = parts[limb], g2 = new T.Group();
+    src.updateWorldMatrix(true, false);
+    if (limb === 'head') { const h = new T.Mesh(new T.BoxGeometry(0.22, 0.27, 0.24), skin); g2.add(h); }
+    else {
+      const fore = new T.Group(); fore.add(new T.Mesh(new T.BoxGeometry(0.085, 0.3, 0.085), skin));
+      const hand = new T.Mesh(new T.BoxGeometry(0.1, 0.14, 0.05), skin); hand.position.y = -0.2; fore.add(hand);
+      if (limb.startsWith('arm')) { const up = new T.Mesh(new T.BoxGeometry(0.1, 0.32, 0.1), shirt); up.position.y = 0.3; fore.add(up); fore.position.y = -0.15; }
+      g2.add(fore);
+    }
+    const end = new T.Mesh(new T.BoxGeometry(0.1, 0.04, 0.1), wound); end.position.y = limb === 'head' ? -0.14 : limb.startsWith('arm') ? 0.47 : 0.16; g2.add(end);
+    src.getWorldPosition(g2.position); g2.quaternion.setFromRotationMatrix(src.matrixWorld);
+    scene.add(g2);
+    const out = new T.Vector3(limb.endsWith('L') ? -1 : limb.endsWith('R') ? 1 : 0, 0, -0.5).applyQuaternion(g.quaternion);
+    debris.push({ m: g2, vx: out.x * (1 + Math.random()) + (Math.random() - 0.5), vy: 1.5 + Math.random() * 2, vz: out.z * (1 + Math.random()) + (Math.random() - 0.5),
+      sx: (Math.random() - 0.5) * 12, sz: (Math.random() - 0.5) * 12, floor: 0.06, life: 60, rest: false });
+  };
+  const drop = (limb, throwIt = true) => {
+    if (lost.has(limb)) return;
+    lost.add(limb); if (limb.startsWith('arm')) lost.add('fore' + limb.slice(3));
+    if (throwIt) throwOff(limb);
+    parts[limb].visible = false;
+    if (limb.startsWith('arm')) { L.sh.visible = !lost.has('armL'); R.sh.visible = !lost.has('armR'); }
+    // a stump shows at the joint above what's gone: the elbow for a forearm, the shoulder for an arm, the neck for a head
+    for (const side of ['L', 'R']) stumps['arm' + side].visible = lost.has('fore' + side) && !lost.has('arm' + side);
+    stumps.armL.position.y = stumps.armR.position.y = -0.32;
+    headStump.visible = lost.has('head');
+    shoulderStumps.L.visible = lost.has('armL'); shoulderStumps.R.visible = lost.has('armR');
+  };
+  const shoulderStumps = { L: (() => { const m = new T.Mesh(new T.BoxGeometry(0.11, 0.06, 0.11), wound); m.position.set(-0.29, 0.53, 0); m.visible = false; torso.add(m); return m; })(),
+                           R: (() => { const m = new T.Mesh(new T.BoxGeometry(0.11, 0.06, 0.11), wound); m.position.set(0.29, 0.53, 0); m.visible = false; torso.add(m); return m; })() };
+  const headStump = new T.Mesh(new T.BoxGeometry(0.12, 0.05, 0.12), wound); headStump.position.y = 0.66; headStump.visible = false; torso.add(headStump);
+  const NAMES = ['foreL', 'foreR', 'armL', 'armR', 'head'];
   const leg = (side) => {
     const hip = new T.Group(); hip.position.set(side * 0.12, 0, 0); hips.add(hip);
     hip.add(limb(0.14, 0.46, trousers));
@@ -46,6 +102,9 @@ export function createShamblerModel(scene, seed = 1) {
   let walk = 0, face = 0, deadT = 0;
   return {
     group: g,
+    drop,
+    // keep in step with the host's record (for anyone who missed the moment it came off)
+    sync(mask) { NAMES.forEach((n, i) => { if (!(mask & (1 << i)) && !lost.has(n)) drop(n, false); }); },
     update(dt, t, v) {
       g.position.set(v.x, 0, v.z);
       let d = (v.face || 0) - face; d = Math.atan2(Math.sin(d), Math.cos(d)); face += d * Math.min(1, dt * 6);

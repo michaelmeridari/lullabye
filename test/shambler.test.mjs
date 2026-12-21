@@ -1,7 +1,7 @@
 // The shambler's rules (js/shambler.js): node --test test/
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createShambler, stepShambler, hitShambler, inSlam, inGrab, alertPack, separate, createPack, stepPack, assignFlanks, shoveShambler, SH } from '../js/shambler.js';
+import { createShambler, stepShambler, hitShambler, inSlam, inGrab, alertPack, separate, createPack, stepPack, assignFlanks, shoveShambler, loseLimb, armsLeft, SH } from '../js/shambler.js';
 
 const opts = { isSafe: (x, z) => z > 0.5, bounds: { x0: -30, x1: 30, z0: -70, z1: -2 } };
 const run = (S, secs, players = [], noisesAt = () => []) => {
@@ -52,10 +52,10 @@ test('a hit in its wind-up staggers it and there is no swipe', () => {
 test('hitting it makes it groan (loud), and enough hits kill it', () => {
   const S = createShambler(0, -30);
   let ev = hitShambler(S, 25, false, 'a');
-  assert.deepEqual(ev.map((e) => e.k), ['groan']);
+  assert.deepEqual(ev.map((e) => e.k).filter((k) => k !== 'limb'), ['groan']);
   ev = hitShambler(S, 25, false, 'a');
   ev = hitShambler(S, 25, false, 'a');
-  assert.deepEqual(ev.map((e) => e.k), ['groan', 'die']);
+  assert.deepEqual(ev.map((e) => e.k).filter((k) => k !== 'limb'), ['groan', 'die']);
   assert.equal(run(S, 2, [{ id: 'a', x: 0, z: -31, moving: true, alive: true }]).length, 0, 'the dead do not slam');
 });
 
@@ -185,4 +185,26 @@ test('crouched behind a low rock, it works its way round to you', () => {
   const ev = [];
   for (let t = 0; t < 6; t += 0.05) { S.seenAt = S.clock; ev.push(...stepShambler(S, 0.05, [p], [], { ...opts, canSee: seeRock, collide: collideRock })); }
   assert.ok(ev.some((e) => e.k === 'slam'), 'got round and struck (ended at ' + S.x.toFixed(1) + ', ' + S.z.toFixed(1) + ', ' + S.mode + ')');
+});
+
+test('limbs come off: forearm or whole arm, and a one-armed one cannot grab', () => {
+  const S = createShambler(0, -30);
+  let n = 0; while (loseLimb(S, () => 0.99)) n++;
+  assert.equal(armsLeft(S), 0);
+  assert.ok(n >= 2 && n <= 4);
+  const G = createShambler(0, -30); G.grabber = true; loseLimb(G, () => 0);   // loses its left forearm
+  const p = { id: 'a', x: 0, z: -31.3, moving: true, alive: true };
+  const mate = createShambler(1.5, -33); mate.mode = 'chase';
+  for (let t = 0; t < 0.3; t += 0.05) stepShambler(G, 0.05, [p], [], { ...opts, others: [G, mate] });
+  assert.equal(G.mode, 'windup', 'one arm: it swipes instead');
+});
+
+test('hits knock limbs off now and then, heavy ones more often', () => {
+  let light = 0, heavy = 0;
+  for (let i = 0; i < 2000; i++) {
+    const a = createShambler(0, -30); a.hp = 1e9; if (hitShambler(a, 1, false, 'x').some((e) => e.k === 'limb')) light++;
+    const b = createShambler(0, -30); b.hp = 1e9; if (hitShambler(b, 1, true, 'x').some((e) => e.k === 'limb')) heavy++;
+  }
+  assert.ok(light > 200 && light < 420, 'light ' + light);
+  assert.ok(heavy > 700 && heavy < 900, 'heavy ' + heavy);
 });

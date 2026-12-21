@@ -36,12 +36,14 @@ export const SH = {
   struggle: 4,                      // presses of Space to break free
   bite: 4, biteEvery: 0.6,          // damage while held
   flankDist: 4, flankFrom: 4.5,     // m: flankers aim this far to the side of you until they're this close
+  // limbs: they come off. More often with a heavy hit; now and then one just rots off.
+  limbLight: 0.15, limbHeavy: 0.4, headOnKill: 0.35, rotOff: 1 / 240,   // chance a hit / a killing heavy hit / per second roaming
   gateBuffer: 7,                    // m: they stop this far short of town when chasing
   roamBuffer: 16,                   // m: and roam no closer to town than this
   groan: 22,                        // m: the noise it makes when hit (a fight carries)
 };
 
-export const createShambler = (x, z, pack = 0) => ({ x, z, pack, home: { x, z }, face: Math.PI, hp: SH.hp, mode: 'idle', t: 0, clock: 0, target: null, seenAt: -99, speed: 0, wander: null });
+export const createShambler = (x, z, pack = 0) => ({ x, z, pack, limbs: { foreL: true, foreR: true, armL: true, armR: true, head: true }, home: { x, z }, face: Math.PI, hp: SH.hp, mode: 'idle', t: 0, clock: 0, target: null, seenAt: -99, speed: 0, wander: null });
 
 const d2 = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 
@@ -91,6 +93,7 @@ export function stepShambler(S, dt, players, noises, opts = {}) {
 
   switch (S.mode) {
     case 'idle': {
+      if ((opts.rand || Math.random)() < SH.rotOff * dt) { const l = loseLimb(S, opts.rand); if (l) ev.push({ k: 'limb', limb: l }); }
       if (S.target && S.clock - S.seenAt < 0.1) { go('chase'); break; }
       if (!S.wander || moveTo(S.wander.x, S.wander.z, SH.shuffle) || (S.stuck || 0) > 2) {
         const a = Math.sin(S.clock * 12.9898 + S.home.x) * 43758.5453, r = (a - Math.floor(a));
@@ -111,7 +114,7 @@ export function stepShambler(S, dt, players, noises, opts = {}) {
         S.face = Math.atan2(p.x - S.x, p.z - S.z); S.speed = 0;
         // a grabber only grabs when another of them is close enough to make the most of it
         const help = (opts.others || []).some((o) => o !== S && o.mode !== 'dead' && o.mode !== 'idle' && Math.hypot(o.x - p.x, o.z - p.z) < 5);
-        go(S.grabber && help ? 'grabwind' : 'windup'); break;
+        go(S.grabber && help && armsLeft(S) === 2 ? 'grabwind' : 'windup'); break;
       }
       // flanking: unless it's the one coming straight at you, it aims to your side until it's close
       const fd = Math.hypot(S.x - tgt.x, S.z - tgt.z);
@@ -131,7 +134,7 @@ export function stepShambler(S, dt, players, noises, opts = {}) {
       S.speed = 0;
       const p = S.target && alive.find((q) => q.id === S.target.id);
       if (p) turnTo(p.x, p.z, 1.5);                                  // it tracks you a little: step sideways or back
-      if (S.t >= SH.windup) { ev.push({ k: 'slam', x: S.x, z: S.z, face: S.face }); go('recover'); }
+      if (S.t >= SH.windup) { ev.push({ k: 'slam', x: S.x, z: S.z, face: S.face, arms: armsLeft(S) }); go('recover'); }
       break;
     }
     case 'grabwind': {
@@ -159,14 +162,35 @@ export function hitShambler(S, dmg, heavy, by, fromX, fromZ, collide) {
     S.x = nx; S.z = nz;
   }
   S.target = S.target || { id: by, x: S.x, z: S.z }; S.seenAt = S.clock;
-  if (S.hp <= 0) { S.hp = 0; S.mode = 'dead'; S.t = 0; S.speed = 0; return [{ k: 'groan', by }, { k: 'die' }]; }
+  const rand = Math.random, out = [{ k: 'groan', by }];
+  if (S.hp <= 0) {
+    S.hp = 0; S.mode = 'dead'; S.t = 0; S.speed = 0;
+    if (heavy && S.limbs.head && rand() < SH.headOnKill) { S.limbs.head = false; out.push({ k: 'limb', limb: 'head' }); }
+    out.push({ k: 'die' }); return out;
+  }
+  if (rand() < (heavy ? SH.limbHeavy : SH.limbLight)) { const l = loseLimb(S, rand); if (l) out.push({ k: 'limb', limb: l }); }
   if (heavy || S.mode === 'windup' || S.mode === 'grabwind' || S.mode === 'hold') {   // any hit breaks its swing or its grip
     const freed = S.mode === 'hold'; S.mode = 'stagger'; S.t = 0;
-    if (freed) return [{ k: 'groan', by }, { k: 'release' }];
+    if (freed) out.push({ k: 'release' });
   }
   else if (S.mode === 'idle') { S.mode = 'chase'; S.t = 0; }
-  return [{ k: 'groan', by }];
+  return out;
 }
+
+// Which limb comes off: a forearm, or (if that's already gone, or by chance) the whole arm.
+export function loseLimb(S, rand = Math.random) {
+  const L = S.limbs, can = [];
+  for (const side of ['L', 'R']) {
+    if (L['fore' + side]) can.push('fore' + side);
+    if (L['arm' + side]) can.push('arm' + side);
+  }
+  if (!can.length) return null;
+  const pick = can[Math.floor(rand() * can.length)];
+  L[pick] = false;
+  if (pick.startsWith('arm')) L['fore' + pick.slice(3)] = false;   // the forearm goes with the arm
+  return pick;
+}
+export const armsLeft = (S) => (S.limbs.foreL ? 1 : 0) + (S.limbs.foreR ? 1 : 0);
 
 // You broke free: it reels back.
 export function shoveShambler(S) { if (S.mode === 'hold') { S.mode = 'stagger'; S.t = 0; } }

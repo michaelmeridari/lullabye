@@ -37,7 +37,7 @@ export const RULES = {
 };
 
 // how far each kind of noise carries (m)
-export const NOISE = { crouch: 2, walk: 5, sprint: 15, melee: 18, land: 12, mutter: 6, gun: 60, wail: 30 };   // m: how far each carries
+export const NOISE = { crouch: 2, walk: 5, sprint: 15, melee: 18, land: 12, mutter: 6, gun: 60, wail: 35 };   // m: how far each carries
 
 export const createLullaby = (x, z) => ({
   x, z, face: 0, mode: 'drift', t: 0, clock: 0,
