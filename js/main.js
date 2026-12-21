@@ -538,7 +538,7 @@ function useHatch() {
 const RAID = { eerieAt: 100, smash: 1.8, len: 300, outer: 120, inner: 80, steals: 3, stealEvery: 2.5, back: 8, respawn: 60, forceAfter: 60 };
 const raid = { eerie: null, smashT: 0, on: false, t: 0, hp: { outer: 120, inner: 80 }, rebuild: { outer: 0, inner: 0 }, told: {}, bells: 0, bellT: 0, endT: 0 };
 let shopStock = 20;
-const GOALS = { outer: { x: 0, z: -W.PASSAGE - 0.75 }, inner: { x: 0, z: -0.85 }, food: { x: 0, z: 9.1 }, shop: { x: -11, z: 5.6 }, out: { x: roadX(-45), z: -45 } };
+const GOALS = { outer: { x: 0, z: -W.PASSAGE - 0.75 }, inner: { x: 0, z: -0.85 }, food: { x: 0, z: 9.1 }, shop: { x: -11, z: 9.9 }, out: { x: roadX(-45), z: -45 } };
 const GATES_AT = { outer: { x: 0, z: -W.PASSAGE - 0.75, gz: -W.PASSAGE }, inner: { x: 0, z: -0.85, gz: -0.1 } };
 const GOALS_OUT = { inner: { x: 0, z: 0.75 }, outer: { x: 0, z: -W.PASSAGE + 0.75 } };   // the inside face of each gate
 const RAID_B = { x0: -30, x1: 30, z0: W.bounds.z0, z1: 21 };
@@ -861,12 +861,18 @@ function use() {
     else say(townFood < 2 ? 'The store is empty.' : 'You are not hungry.');
     return;
   }
-  if (near(W.spots.shop, 3.2)) {
-    // carrying supplies: they go into the town's stock. Empty-handed: a bandage or stones, paid from the stock
-    if (me.supplies > 0) { const n = me.supplies; me.supplies = 0; stockOp(n); say(`You add ${haul(n, false)} to the town's stock.`); }
-    else if (me.health < 100 && shopStock >= 1) { stockOp(-1, 'bandage'); }
-    else if (shopStock >= 2) { stockOp(-2, 'stones'); }
-    else say(shopStock ? 'Stones cost 2 of the town\'s supplies; a bandage 1 (when you\'re hurt).' : 'The shop\'s stock is empty.', 2.5);
+  // the shop: buy what's on the shelf (paid from the town's stock); the backroom is where supplies go in and come out
+  if (me.y > -0.5 && near(W.spots.buyStones, 1.2)) {
+    if (shopStock >= 2) stockOp(-2, 'stones'); else say('Not enough in the backroom: stones take 2 supplies.', 2);
+    return;
+  }
+  if (me.y > -0.5 && near(W.spots.buyBandage, 1.2)) {
+    if (me.health >= 100) say('You\'re not hurt.', 1.2); else if (shopStock >= 1) stockOp(-1, 'bandage'); else say('The backroom is empty.', 2);
+    return;
+  }
+  if (me.y > -0.5 && near(W.spots.shop, 2)) {
+    if (me.supplies > 0) { const n = me.supplies; me.supplies = 0; stockOp(n); say(`You stack ${haul(n, false)} in the backroom.`); }
+    else say(`The backroom: ${shopStock} supplies. T takes one.`, 2);
     return;
   }
   if (me.y < -1 && near(W.spots.stash, 1.8)) {
@@ -916,7 +922,7 @@ function take() {
     if (townFood < 1) return say('The store is empty.');
     net.food('eat', 1); me.food++; say('You take 1 food from the store.', 1.2); return;
   }
-  if (me.y > -0.5 && near(W.spots.shop, 3.2)) {
+  if (me.y > -0.5 && near(W.spots.shop, 2)) {
     if (full) return say('Your pack is full.');
     if (shopStock < 1) return say('The shop\'s stock is empty.');
     stockOp(-1);

@@ -174,7 +174,29 @@ export function buildWorld(scene) {
   };
   box(-17, 0, 11, 1, 4, 22, 0x7a7a74); box(17, 0, 11, 1, 4, 22, 0x7a7a74); box(0, 0, 22, 35, 4, 1, 0x7a7a74);
   box(0, 0, 11, 3, 2.2, 3, 0x8c7a5a, true, 'Food store');
-  box(-11, 0, 8, 4, 3, 4, 0x7a8288, true, 'Shop');
+  // the shop: a front room with what's for sale set out on a shelf, and a backroom where the supplies are kept
+  {
+    const X0 = -14.5, X1 = -7.5, Z0 = 3.5, Z1 = 11.5, ZB = 8.5, H = 3, wall = 0x7a8288, t = 0.3;
+    box(X0, 0, (Z0 + Z1) / 2, t, H, Z1 - Z0, wall); box((X0 + X1) / 2, 0, Z1, X1 - X0, H, t, wall); box((X0 + X1) / 2, 0, Z0, X1 - X0, H, t, wall);
+    box(X1, 0, (Z0 + 4.85) / 2, t, H, 4.85 - Z0, wall); box(X1, 0, (6.85 + Z1) / 2, t, H, Z1 - 6.85, wall);      // the front, a doorway at z 4.85 .. 6.85
+    box(X1, 2.3, 5.85, t, H - 2.3, 2.0, wall, false);                                                       // over the doorway
+    box((X0 - 12) / 2, 0, ZB, -12 - X0, H, t, wall); box((-10 + X1) / 2, 0, ZB, X1 + 10, H, t, wall);   // the backroom wall, a doorway in the middle
+    box(-11, 2.3, ZB, 2.0, H - 2.3, t, wall, false);
+    box((X0 + X1) / 2, H, (Z0 + Z1) / 2, X1 - X0 + 0.4, 0.25, Z1 - Z0 + 0.4, 0x5c6266, false);              // the roof
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(X1 - X0, Z1 - Z0), grey(0x5a544c)); floor.rotation.x = -Math.PI / 2; floor.position.set((X0 + X1) / 2, 0.02, (Z0 + Z1) / 2); scene.add(floor);
+    const sign = label('Shop'); sign.position.set(X1 + 0.3, 3.3, 5.85); scene.add(sign);
+    // the shelf, and what's on it
+    box(X0 + 0.55, 0, 6, 0.8, 0.9, 4, 0x5c4c36);
+    for (const [dx, dz] of [[0, 0], [0.18, 0.12], [-0.1, 0.2], [0.06, -0.18]]) box(X0 + 0.55 + dx, 0.9, 5 + dz, 0.16, 0.12, 0.16, 0x6a6a64, false);   // stones
+    box(X0 + 0.55, 0.9, 7, 0.3, 0.14, 0.22, 0xd8d4c8, false); box(X0 + 0.55, 1.04, 7, 0.22, 0.1, 0.16, 0xe8e4d8, false);                          // bandages
+    const tag = (text, z) => { const l = label(text); l.scale.set(1.5, 0.37, 1); l.position.set(X0 + 0.75, 1.6, z); scene.add(l); };
+    tag('Stones: 2 supplies', 5); tag('Bandage: 1 supply', 7);
+    // the backroom: crates of supplies
+    for (const [x, z, w, h] of [[-13.6, 10.7, 1.1, 0.8], [-12.3, 10.8, 1.0, 1.1], [-13.7, 9.5, 0.9, 0.6], [-8.4, 10.7, 1.0, 0.9]]) box(x, 0, z, w, h, 0.9, 0x6e5c40);
+    const bl = label('Supplies'); bl.scale.set(1.6, 0.4, 1); bl.position.set(-12.8, 1.9, 10.4); scene.add(bl);
+    const lamp = new THREE.PointLight(0xffc98a, 0.7, 7); lamp.position.set(-11, 2.5, 6.5); scene.add(lamp);
+    const lamp2 = new THREE.PointLight(0xffc98a, 0.5, 4.5); lamp2.position.set(-11, 2.5, 10); scene.add(lamp2);
+  }
   box(11, 0, 17, 3, 2.5, 0.4, 0x8a8890, true, 'Plaque');
   // the shelter: a room under the yard, with stone steps up into the yard (you wake down here)
   {
@@ -251,7 +273,7 @@ export function buildWorld(scene) {
   box(roadX(-34) - 4.5, 0, -34, 5, 2.2, 0.6, 0x66665f);       // a broken wall near the middle of the road
 
   const spots = {
-    spawn: { x: 12.5, z: 10.5 }, shelter: { x: 12.5, z: 10.5 }, food: { x: 0, z: 11 }, shop: { x: -11, z: 8 },
+    spawn: { x: 12.5, z: 10.5 }, shelter: { x: 12.5, z: 10.5 }, food: { x: 0, z: 11 }, shop: { x: -11, z: 10 }, buyStones: { x: -13.4, z: 5 }, buyBandage: { x: -13.4, z: 7 },
     plaque: { x: 11, z: 17 }, stash: { x: (ROOM.x0 + ROOM.x1) / 2, z: ROOM.z1 - 0.45 }, gate: { x: 0, z: -PASSAGE }, outpost: OUTPOST,
   };
   const inPassage = (x, z) => Math.abs(x) < 1.0 && z > -PASSAGE - 0.15 && z <= 0.5;
