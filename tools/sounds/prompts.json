@@ -62,5 +62,9 @@
   "step-dirt": {
     "prompt": "A single footstep on damp dirt and gravel, close up, quiet, no music, no voices.",
     "seconds": 0.5
+  },
+  "rummage": {
+    "prompt": "Someone hurriedly rummaging through a wooden crate and a canvas bag, cloth rustling, tins and bottles clinking, a few seconds, close up, no voices, no music.",
+    "seconds": 2.5
   }
 }
