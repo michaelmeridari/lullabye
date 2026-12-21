@@ -206,6 +206,23 @@ export function buildWorld(scene) {
     const lamp2 = new THREE.PointLight(0xffc98a, 0.5, 4.5); lamp2.position.set(-11, 2.5, 10); scene.add(lamp2);
   }
   box(11, 0, 17, 3, 2.5, 0.4, 0x8a8890, true, 'Plaque');
+  // the town hall: where the town's supplies are spent on making it stronger. Three tables, one for each upgrade.
+  {
+    const X0 = -15, X1 = -6.5, Z0 = 14, Z1 = 20.8, H = 3.4, wall = 0x8a8478, t = 0.3;
+    box(X0, 0, (Z0 + Z1) / 2, t, H, Z1 - Z0, wall); box(X1, 0, (Z0 + Z1) / 2, t, H, Z1 - Z0, wall); box((X0 + X1) / 2, 0, Z1, X1 - X0, H, t, wall);
+    box((X0 - 11.75) / 2, 0, Z0, -11.75 - X0, H, t, wall); box((-9.75 + X1) / 2, 0, Z0, X1 + 9.75, H, t, wall);   // the front, a doorway in the middle
+    box(-10.75, 2.4, Z0, 2.0, H - 2.4, t, wall, false);
+    box((X0 + X1) / 2, H, (Z0 + Z1) / 2, X1 - X0 + 0.4, 0.25, Z1 - Z0 + 0.4, 0x6a645a, false);
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(X1 - X0, Z1 - Z0), grey(0x5e564a)); floor.rotation.x = -Math.PI / 2; floor.position.set((X0 + X1) / 2, 0.02, (Z0 + Z1) / 2); scene.add(floor);
+    const sign = label('Town hall'); sign.position.set(-10.75, 3.7, Z0 - 0.3); scene.add(sign);
+    for (const [x, name] of [[-13.2, 'Gates'], [-10.75, 'Backroom'], [-8.3, 'Stash']]) {
+      box(x, 0, 19.6, 1.6, 0.85, 0.9, 0x5c4c36);                                                   // a table
+      box(x, 0.85, 19.6, 0.9, 0.02, 0.6, 0xd8d0b8, false);                                         // plans laid out on it
+      const l = label(name); l.scale.set(1.6, 0.4, 1); l.position.set(x, 1.7, 19.6); scene.add(l);
+    }
+    const lamp = new THREE.PointLight(0xffc98a, 0.8, 8); lamp.position.set(-10.75, 2.8, 17.5); scene.add(lamp);
+  }
+
   // the shelter: a room under the yard, with stone steps up into the yard (you wake down here)
   {
     const R = ROOM, S = STAIR, D = R.floor, H = 2.6, stone = 0x5a5850, dark = 0x403e3a;
@@ -281,7 +298,7 @@ export function buildWorld(scene) {
   box(roadX(-34) - 4.5, 0, -34, 5, 2.2, 0.6, 0x66665f);       // a broken wall near the middle of the road
 
   const spots = {
-    spawn: { x: 12.5, z: 10.5 }, shelter: { x: 12.5, z: 10.5 }, food: { x: 0, z: 11 }, shop: { x: -11, z: 10 }, buyStones: { x: -13.4, z: 5 }, buyBandage: { x: -13.4, z: 7 },
+    spawn: { x: 12.5, z: 10.5 }, shelter: { x: 12.5, z: 10.5 }, food: { x: 0, z: 11 }, shop: { x: -11, z: 10 }, buyStones: { x: -13.4, z: 5 }, buyBandage: { x: -13.4, z: 7 }, upGates: { x: -13.2, z: 18.6 }, upBackroom: { x: -10.75, z: 18.6 }, upStash: { x: -8.3, z: 18.6 },
     plaque: { x: 11, z: 17 }, stash: { x: (ROOM.x0 + ROOM.x1) / 2, z: ROOM.z1 - 0.45 }, gate: { x: 0, z: -PASSAGE }, outpost: OUTPOST,
   };
   const inPassage = (x, z) => Math.abs(x) < 1.0 && z > -PASSAGE - 0.15 && z <= 0.5;

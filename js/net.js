@@ -79,6 +79,7 @@ export function createNet({ town = 'start', name = 'Wanderer', on = () => {} } =
     lastM = now; send({ t: 'm', d });
   };
   net.event = (k, d) => send({ t: 'ev', k, d });
+  net.saveTown = (d) => send({ t: 'town', d });   // (the host) the town's stores, stash, upgrades and gates
   // a hidden tab is paused by the browser: say so, so someone who's playing runs the monsters
   document.addEventListener('visibilitychange', () => send({ t: 'away', away: document.hidden }));
   net.food = (op, n) => { if (net.online) send({ t: 'food', op, n }); else on('food', null, op, n); };

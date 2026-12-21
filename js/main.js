@@ -62,12 +62,30 @@ const net = createNet({
     else if (k === 'ev') onEvent(a, b, c);
     else if (k === 'join') say(`${b} came through the gate.`);
     else if (k === 'bye') removeRemote(a);
+    else if (k === 'welcome' && a && a.town) loadTown(a.town);
     else if (k === 'offline') say('Lost the town. Trying again...');
   },
 });
 let townFood = 60, plaque = [];
 
 // ---------- taking over as host: the monsters carry on from where everyone last saw them ----------
+// the town's state outlives a session: the host saves it to the town's server, and it's loaded on joining
+function loadTown(T) {
+  if (typeof T.stock === 'number') shopStock = T.stock;
+  if (T.stash) Object.assign(stash, T.stash);
+  if (T.lvl) Object.assign(town.lvl, T.lvl);
+  if (T.hp) Object.assign(raid.hp, T.hp);
+  if (T.rb) Object.assign(raid.rebuild, T.rb);
+  if (T.broken) for (const g of ['outer', 'inner']) if (T.broken[g]) W.breakGate(g);
+}
+let savedTown = '', saveT = 0;
+function saveTown() {
+  const now = performance.now() / 1000;
+  if (!net.isHost() || !net.online || now - saveT < 5) return;
+  saveT = now;
+  const T = JSON.stringify({ stock: shopStock, stash, lvl: town.lvl, hp: { outer: Math.round(raid.hp.outer), inner: Math.round(raid.hp.inner) }, rb: raid.rebuild, broken: W.broken });
+  if (T !== savedTown) { savedTown = T; net.saveTown(JSON.parse(T)); }
+}
 let wasHost = false, stockShown = -1;
 function takeOver() {
   const now = net.isHost();
@@ -240,6 +258,8 @@ function onEvent(from, k, d) {
     if (d.s === 'come') say('Her song is coming up the road. She\'s come for the town.', 5);
     else { const dd = Math.hypot(me.x - d.x, me.z - d.z); A.screech(Math.max(0.3, 1 - dd / 40)); if (dd < 25) kick(0.05, 1.5); }
   }
+  else if (k === 'upg' && d) { town.lvl = d.lvl; say(`The town has built up its ${UPG[d.k].name}: ${upgNote(d.k)}.`, 4); }
+  else if (k === 'upgrade' && d && net.isHost() && UPG[d.k]) applyUpgrade(d.k);
   else if (k === 'ghp' && d) { raid.hp = d.hp; raid.rebuild = d.rb; }
   else if (k === 'repair' && d && net.isHost()) repairGate(d.g, !!d.own);
   else if (k === 'stock' && d) shopStock = d.n;
@@ -707,7 +727,34 @@ function bashGate(g, S) {
 
 // ---------- mending the gates: hold R by a gate. Each supply (yours, else the town's) shores up a standing gate,
 // even while they're beating on the other side; a smashed one takes several to rebuild. Hammering is noisy. ----------
-const REPAIR = { per: 15, rebuild: 4, rebuiltHp: 30, hold: 1.0, noise: 12, max: { outer: 120, inner: 80 } };
+const REPAIR = { per: 15, rebuild: 4, rebuiltHp: 30, hold: 1.0, noise: 12 };
+// ---------- town upgrades, bought at the town hall with the backroom's supplies ----------
+const UPG = {
+  gates:    { lv: [{ outer: 120, inner: 80 }, { outer: 180, inner: 120 }, { outer: 260, inner: 170 }], cost: [0, 15, 30], name: 'gates' },
+  backroom: { lv: [24, 48, 72], cost: [0, 10, 20], name: 'backroom' },
+  stash:    { lv: [10, 20, 30], cost: [0, 8, 16], name: 'shelter stash' },
+};
+const town = { lvl: { gates: 0, backroom: 0, stash: 0 } };
+const gateMax = (g) => UPG.gates.lv[town.lvl.gates][g];
+const backroomCap = () => UPG.backroom.lv[town.lvl.backroom];
+const stashCap = () => UPG.stash.lv[town.lvl.stash];
+function upgrade(k) {
+  const L = town.lvl[k], U = UPG[k];
+  if (L >= U.lv.length - 1) return say(`The ${U.name} can't be built up any further.`, 2);
+  const cost = U.cost[L + 1];
+  if (shopStock < cost) return say(`Building up the ${U.name}: ${cost} of the town's supplies (the backroom has ${shopStock}).`, 2.5);
+  if (net.isHost()) applyUpgrade(k); else net.event('upgrade', { k });
+}
+function applyUpgrade(k) {        // the host
+  const L = town.lvl[k], U = UPG[k]; if (L >= U.lv.length - 1) return;
+  const cost = U.cost[L + 1]; if (shopStock < cost) return;
+  shopStock -= cost; shamblerCall({ k: 'stock', d: { n: shopStock } });
+  if (k === 'gates') for (const g of ['outer', 'inner']) if (!W.broken[g]) raid.hp[g] += U.lv[L + 1][g] - U.lv[L][g];   // reinforced on the spot
+  shamblerCall({ k: 'upg', d: { lvl: { ...town.lvl, [k]: L + 1 }, k } });
+  shamblerCall({ k: 'ghp', d: { hp: raid.hp, rb: raid.rebuild } });
+}
+const upgNote = (k) => { const L = town.lvl[k], U = UPG[k], now = k === 'gates' ? `outer ${U.lv[L].outer}, town ${U.lv[L].inner}` : `holds ${U.lv[L]}`;
+  return L >= U.lv.length - 1 ? `${now} (fully built)` : `${now}; next: ${k === 'gates' ? `outer ${U.lv[L + 1].outer}, town ${U.lv[L + 1].inner}` : `holds ${U.lv[L + 1]}`}, for ${U.cost[L + 1]} supplies`; };
 const GATE_Z = { outer: -W.PASSAGE, inner: -0.1 };
 const nearGate = () => ['outer', 'inner'].find((g) => Math.abs(me.x) < 1.6 && Math.abs(me.z - GATE_Z[g]) < 1.7 && me.y > -0.5);
 function repairGate(g, own) {     // the host
@@ -715,13 +762,13 @@ function repairGate(g, own) {     // the host
   if (W.broken[g]) {
     raid.rebuild[g]++;
     if (raid.rebuild[g] >= REPAIR.rebuild) { raid.rebuild[g] = 0; raid.hp[g] = REPAIR.rebuiltHp; shamblerCall({ k: 'mend', d: { g } }); }
-  } else raid.hp[g] = Math.min(REPAIR.max[g], raid.hp[g] + REPAIR.per);
+  } else raid.hp[g] = Math.min(gateMax(g), raid.hp[g] + REPAIR.per);
   shamblerCall({ k: 'ghp', d: { hp: raid.hp, rb: raid.rebuild } });
 }
-const gateNote = (g) => W.broken[g] ? `rebuilding: ${raid.rebuild[g]} of ${REPAIR.rebuild} supplies` : `${Math.max(0, raid.hp[g]) | 0} / ${REPAIR.max[g]}`;
+const gateNote = (g) => W.broken[g] ? `rebuilding: ${raid.rebuild[g]} of ${REPAIR.rebuild} supplies` : `${Math.max(0, raid.hp[g]) | 0} / ${gateMax(g)}`;
 function startRepair() {
   const g = nearGate(); if (!g || !me.alive || me.held || me.clutch || me.atk) return;
-  if (!W.broken[g] && raid.hp[g] >= REPAIR.max[g]) { say(`The ${g === 'outer' ? 'outer' : 'town'} gate is sound (${gateNote(g)}).`, 1.5); return; }
+  if (!W.broken[g] && raid.hp[g] >= gateMax(g)) { say(`The ${g === 'outer' ? 'outer' : 'town'} gate is sound (${gateNote(g)}).`, 1.5); return; }
   if (me.supplies <= 0 && shopStock <= 0) { say('Nothing to mend it with: no supplies, yours or the town\'s.', 2); return; }
   me.repair = { g, t: 0 };
   say(`Mending the ${g === 'outer' ? 'outer' : 'town'} gate (${gateNote(g)})...`, 1.5);
@@ -741,7 +788,7 @@ function repairStep(dt, moving) {
   snd('block-hit', 'block', 0.7); makeNoise(me.x, me.z, REPAIR.noise);   // hammering: they'll hear it
   if (net.isHost()) repairGate(R.g, own); else net.event('repair', { g: R.g, own });
   setTimeout(() => say(`${own ? 'One of your supplies' : 'One of the town\'s supplies'} into the ${R.g === 'outer' ? 'outer' : 'town'} gate (${gateNote(R.g)}).`, 1.5), 150);
-  if (!W.broken[R.g] && raid.hp[R.g] + REPAIR.per >= REPAIR.max[R.g]) stop();
+  if (!W.broken[R.g] && raid.hp[R.g] + REPAIR.per >= gateMax(R.g)) stop();
 }
 
 // ---------- melee: tap for a quick swing, hold for a heavy one ----------
@@ -880,6 +927,13 @@ function use() {
     else say(townFood < 2 ? 'The store is empty.' : 'You are not hungry.');
     return;
   }
+  // the town hall: F at a table builds that up (or tells you what it'd take)
+  for (const [k, spot] of [['gates', W.spots.upGates], ['backroom', W.spots.upBackroom], ['stash', W.spots.upStash]]) {
+    if (me.y > -0.5 && near(spot, 1.3)) {
+      if (town.lvl[k] >= UPG[k].lv.length - 1) say(`The ${UPG[k].name}: ${upgNote(k)}.`, 3); else upgrade(k);
+      return;
+    }
+  }
   // the shop: buy what's on the shelf (paid from the town's stock); the backroom is where supplies go in and come out
   if (me.y > -0.5 && near(W.spots.buyStones, 1.2)) {
     if (shopStock >= 2) stockOp(-2, 'stones'); else say('Not enough in the backroom: stones take 2 supplies.', 2);
@@ -890,13 +944,17 @@ function use() {
     return;
   }
   if (me.y > -0.5 && near(W.spots.shop, 2)) {
-    if (me.supplies > 0) { const n = me.supplies; me.supplies = 0; stockOp(n); say(`You stack ${haul(n, false)} in the backroom.`); }
-    else say(`The backroom: ${shopStock} supplies. T takes one.`, 2);
+    const room = backroomCap() - shopStock;
+    if (me.supplies > 0 && room <= 0) say(`The backroom's full (${backroomCap()}). The town hall can build it bigger.`, 2.5);
+    else if (me.supplies > 0) { const n = Math.min(me.supplies, room); me.supplies -= n; stockOp(n); say(`You stack ${haul(n, false)} in the backroom${me.supplies ? ` (it's full: you keep ${me.supplies})` : ''}.`, 2); }
+    else say(`The backroom: ${shopStock} of ${backroomCap()} supplies. T takes one.`, 2);
     return;
   }
   if (me.y < -1 && near(W.spots.stash, 1.8)) {
-    if (me.food + me.supplies === 0) { say(`The stash: ${stash.food} food, ${stash.supplies} supplies. T takes one out.`, 2.5); return; }
-    const f = me.food, sp = me.supplies; me.food = 0; me.supplies = 0;
+    if (me.food + me.supplies === 0) { say(`The stash: ${stash.food} food, ${stash.supplies} supplies (room for ${stashCap()}). T takes one out.`, 2.5); return; }
+    let room = stashCap() - stash.food - stash.supplies;
+    if (room <= 0) { say(`The stash is full (${stashCap()}). The town hall can build it bigger.`, 2.5); return; }
+    const f = Math.min(me.food, room); room -= f; const sp = Math.min(me.supplies, room); me.food -= f; me.supplies -= sp;
     stashOp('food', f); stashOp('supplies', sp);
     say(`You hide ${[f && haul(f, true), sp && haul(sp, false)].filter(Boolean).join(' and ')} in the stash.`, 2);
     return;
@@ -1156,7 +1214,8 @@ let monsterView = { x: L.x, z: L.z, face: 0, mode: 'drift', victim: null };
 
 function frame() {
   if (net.isHost() !== wasHost) takeOver();
-  if (shopStock !== stockShown) { stockShown = shopStock; W.setStock(shopStock); }   // the backroom's crates
+  saveTown();
+  { const k = Math.min(24, Math.ceil(shopStock * 24 / backroomCap())); if (k !== stockShown) { stockShown = k; W.setStock(k); } }   // the backroom's crates: how full it is
   const rawDt = Math.min(clock.getDelta(), 0.05), t = clock.elapsedTime;
   requestAnimationFrame(frame);
   const dt = hitStop > 0 ? rawDt * 0.08 : rawDt;
@@ -1455,7 +1514,7 @@ function frame() {
   let nearSh = null, nsd = Infinity;
   shView.forEach((v) => { const d = Math.hypot(v.x - me.x, v.z - me.z); if (v.mode !== 'gone' && v.mode !== 'dead' && d < nsd) { nsd = d; nearSh = v; } });
   if (debug) $('debug').textContent = (enabled.shambler && nearSh ? `Shambler: ${nearSh.mode}  ${nsd.toFixed(1)} m  hp ${nearSh.hp | 0}\n` : '') + (monsterView.on === 0 ? 'Lullaby: off' : `Lullaby: ${monsterView.mode}  ${md.toFixed(1)} m  ${W.canSee(monsterView.x, monsterView.z, me.x, me.z, me.crouch ? RULES.headCrouch : RULES.headStand, RULES.eye) ? 'in sight' : 'hidden'}`) + `  ${net.isHost() ? '(you run them)' : ''}\nblock ${W.blockAt(me.z)}  ${me.crouch ? 'crouching' : ''}  ${net.online ? 'online, ' + (net.remotes.size + 1) + ' here' : 'offline'}`;
-  if (stats) $('stats').textContent = `${me.name}${generation > 1 ? ' ' + roman(generation) : ''}\nhealth ${me.health | 0}  hunger ${me.hunger | 0}  sanity ${me.sanity | 0}\nfood ${me.food}  supplies ${me.supplies}  (cap ${me.cap})  stones ${me.stones}  bandages ${me.bandages || 0}\ntown food store ${townFood | 0}  town supplies ${shopStock}  shelter stash ${stash.food} food, ${stash.supplies} supplies\nouter gate ${gateNote('outer')}  town gate ${gateNote('inner')}${raid.on ? '\nRAID' + (net.isHost() ? ` ${Math.max(0, RAID.len - raid.t) | 0}s left` : '') : ''}`;
+  if (stats) $('stats').textContent = `${me.name}${generation > 1 ? ' ' + roman(generation) : ''}\nhealth ${me.health | 0}  hunger ${me.hunger | 0}  sanity ${me.sanity | 0}\nfood ${me.food}  supplies ${me.supplies}  (cap ${me.cap})  stones ${me.stones}  bandages ${me.bandages || 0}\ntown food store ${townFood | 0}  town supplies ${shopStock}/${backroomCap()}  shelter stash ${stash.food} food, ${stash.supplies} supplies (of ${stashCap()})\nouter gate ${gateNote('outer')}  town gate ${gateNote('inner')}${raid.on ? '\nRAID' + (net.isHost() ? ` ${Math.max(0, RAID.len - raid.t) | 0}s left` : '') : ''}`;
   // the air: lighter inside the walls, thickest on the bare outskirts, then the ordinary fog of the wild
   {
     const z = me.z, town = Math.max(0, Math.min(1, (z - 0.5) / 3));
@@ -1473,4 +1532,4 @@ function frame() {
 frame();
 
 // for automated tests only: ?debug exposes the state
-if (new URLSearchParams(location.search).has('debug')) window.__ly = { me, L, M, W, SHS, shView, enabled, caches, wpn, raid, hatch, toggleRaid, useHatch, gate, inner, get food() { return townFood; }, get stock() { return shopStock; }, net, setWeapon, die };
+if (new URLSearchParams(location.search).has('debug')) window.__ly = { me, L, M, W, SHS, shView, enabled, caches, wpn, raid, hatch, toggleRaid, useHatch, gate, inner, get food() { return townFood; }, get stock() { return shopStock; }, net, town, upgrade, setWeapon, die };

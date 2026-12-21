@@ -10,7 +10,7 @@
 //     and the memorial plaque (the names of the dead). Both are kept in storage.
 // Events (noises, grabs, deaths) are relayed as they come: 'ev'.
 //
-// Messages, client to room:  hello {name}, s {d}, m {d} (host only), ev {k, d}, away {away},
+// Messages, client to room:  hello {name}, s {d}, m {d} (host only), ev {k, d}, away {away}, town {d} (host only),
 //                            food {op: 'eat' | 'donate', n}, died {name}
 // Room to client:            welcome {id, now, host, players, food, plaque}, join {id, name},
 //                            bye {id}, s {id, d}, m {d}, ev {id, k, d}, host {id}, food {n},
@@ -51,6 +51,7 @@ export class Town extends DurableObject {
     ctx.blockConcurrencyWhile(async () => {
       this.food = (await ctx.storage.get('food')) ?? FOOD_START;
       this.plaque = (await ctx.storage.get('plaque')) ?? [];
+      this.town = (await ctx.storage.get('town')) ?? null;   // the host's save of the town: stores, stash, upgrades, gates
     });
   }
 
@@ -104,7 +105,7 @@ export class Town extends DurableObject {
       me.name = cleanName(m.name); me.joined = true;
       ws.serializeAttachment(me);
       const players = this.live().filter(([w]) => w !== ws).map(([, a]) => ({ id: a.id, name: a.name, d: this.latest.get(a.id) || null }));
-      this.send(ws, { t: 'welcome', id: me.id, now: Date.now(), host: this.host(), players, food: this.food, plaque: this.plaque });
+      this.send(ws, { t: 'welcome', id: me.id, now: Date.now(), host: this.host(), players, food: this.food, plaque: this.plaque, town: this.town });
       if (first) this.broadcast({ t: 'join', id: me.id, name: me.name }, ws);
       this.lastHost = this.host(); this.broadcast({ t: 'host', id: this.lastHost });
       await this.armDrain();
@@ -117,6 +118,9 @@ export class Town extends DurableObject {
         break;
       case 'm':        // monsters: only the host's word counts
         if (me.id === this.host() && m.d) this.broadcast({ t: 'm', d: m.d }, ws);
+        break;
+      case 'town':     // the host saves the town's state (small, and only when it changed)
+        if (me.id === this.host() && m.d && typeof m.d === 'object' && JSON.stringify(m.d).length < 1500) { this.town = m.d; await this.ctx.storage.put('town', m.d); }
         break;
       case 'away': {   // their tab was hidden (or shown again): the host may change
         const before = this.host();
