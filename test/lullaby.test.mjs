@@ -179,6 +179,7 @@ test('once everyone it was after is safe in town, it goes back to where it first
   assert.ok(L.origin, 'remembers where it was');
   L.mode = 'hunt'; L.x = 0; L.z = -2; L.target = { x: 0, z: -1 };                  // it chased you to the gate
   p.z = 5;                                                                          // you're inside
-  for (let i = 0; i < 400; i++) stepLullaby(L, 0.1, [p], [], { isSafe: safe });
-  assert.ok(L.z < -35, `went back out (z ${L.z.toFixed(1)})`);
+  let back = null;
+  for (let i = 0; i < 400 && !back; i++) { stepLullaby(L, 0.1, [p], [], { isSafe: safe }); if (L.mode === 'drift') back = { x: L.x, z: L.z }; }
+  assert.ok(back && back.z < -35, `went back out (z ${back ? back.z.toFixed(1) : 'never gave up'})`);   // (then it wanders, anywhere)
 });
