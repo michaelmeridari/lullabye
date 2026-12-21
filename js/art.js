@@ -166,6 +166,12 @@ export function loft(rings, { sides = 8, box = 0.75, arc = [0, 1], shade = 0.25 
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setIndex(idx); g.computeVertexNormals();
   return g;
 }
+// several lofts as one mesh (a hand and its fingers): parts are [geometry, x, y, z, rx, ry, rz]
+export function merge(parts) {
+  const pos = [], uv = [], col = [], idx = [], o = new THREE.Object3D();
+  for (const [g, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0] of parts) { o.position.set(x, y, z); o.rotation.set(rx, ry, rz); o.updateMatrix(); const q = g.clone().applyMatrix4(o.matrix), n = pos.length / 3; pos.push(...q.attributes.position.array); uv.push(...q.attributes.uv.array); col.push(...q.attributes.color.array); for (const i of q.index.array) idx.push(i + n); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setIndex(idx); g.computeVertexNormals(); return g;
+}
 // two upright cards crossed, standing on the ground
 export function cross(w, h, y = 0) {
   const g = new THREE.BufferGeometry(), a = w / 2;

@@ -121,7 +121,9 @@ export function createLullaby(scene) {
   // black flakes coming off her, and the cold light behind her head that keeps the shape readable
   const SM = 120, sGeo = new THREE.BufferGeometry(), sPos = new Float32Array(SM * 3), sVel = [], fresh = (i) => { const a = r() * 6.283, q = 0.2 + r() * 0.35; sPos[i * 3] = Math.cos(a) * q; sPos[i * 3 + 1] = 0.2 + r() * 1.9; sPos[i * 3 + 2] = Math.sin(a) * q; return [Math.cos(a) * 0.1 * (0.4 + r()), 0.05 + r() * 0.16, Math.sin(a) * 0.1 * (0.4 + r()), 1 + r() * 3]; };
   for (let i = 0; i < SM; i++) sVel.push(fresh(i)); sGeo.setAttribute('position', new THREE.BufferAttribute(sPos, 3)); const flakes = new THREE.Points(sGeo, new THREE.PointsMaterial({ color: 0x0c0b0c, size: 0.045, transparent: true, opacity: 0.8 })); flakes.frustumCulled = false; monster.add(flakes);
-  const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: paint(64, 64, (u, v) => { const d = clamp(1 - Math.hypot(u - 0.5, v - 0.5) * 2, 0, 1); return [255, 255, 255, d * d * 235]; }, null, { card: true }), color: 0xd4ddd6, transparent: true, opacity: 0.26, depthWrite: false })); halo.position.set(0, 2.45, -0.3); halo.scale.set(2.9, 2.9, 1); monster.add(halo);
+  const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: paint(64, 64, (u, v) => { const d = clamp(1 - Math.hypot(u - 0.5, v - 0.5) * 2, 0, 1); return [255, 255, 255, d * d * 235]; }, null, { card: true }), color: 0xd4ddd6, transparent: true, opacity: 0.26, depthWrite: false })); halo.position.set(0, 2.45, 0);
+  halo.onBeforeRender = (_, __, cam) => { const e = halo.matrixWorld.elements, c = cam.matrixWorld.elements, x = e[12] - c[12], y = e[13] - c[13], z = e[14] - c[14], q = 0.75 / (Math.hypot(x, y, z) || 1); e[12] += x * q; e[13] += y * q; e[14] += z * q; };   // always behind her, whoever's looking and from wherever
+  halo.scale.set(2.9, 2.9, 1); monster.add(halo);
   const maw = new THREE.PointLight(0xff2a18, 0, 2.6); maw.position.set(0, 2.5, 0.45); monster.add(maw);
 
   // ---------- poses: [shoulder x, z, elbow x, z, wrist x, z], written for her left; the right mirrors z ----------

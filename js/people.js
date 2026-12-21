@@ -3,7 +3,7 @@
 //   dressWorker(createShamblerModel(scene, seed), 'helmet' | 'vest' | 'mask')   puts clothes and a face on the
 //   game's own shambler: every pose, lost limb and stagger carries on working.
 import * as THREE from 'three';
-import { mat, loft, paint, mottled, noiseTile, rng, TEX } from './art.js';
+import { mat, loft, merge, paint, mottled, noiseTile, rng, TEX } from './art.js';
 
 const cloth = (base, draw, seed = 2, amt = 0.3) => paint(64, 64, mottled(base, { seed, amt, grain: 0.08 }), draw);
 const grime = (g, r, n, from = 34) => { for (let i = 0; i < n; i++) { g.fillStyle = `rgba(${r() < 0.6 ? '30,24,16' : '70,54,34'},${0.15 + r() * 0.3})`; g.fillRect(r() * 64 | 0, from + r() * (64 - from) | 0, 1 + r() * 5 | 0, 1 + r() * 4 | 0); } };
@@ -52,11 +52,11 @@ export function createSurvivor(scene, kind = 'cap') {
     : [[-0.17, 0.225, 0.165], [-0.02, 0.205, 0.15], [0.03, 0.2, 0.148], [0.28, 0.25, 0.168], [0.45, 0.275, 0.145], [0.53, 0.24, 0.12], [0.6, 0.08, 0.075]]), coat);
   // arms and legs, jointed as the shambler's are
   const arm = (s) => { const sh = new THREE.Group(); sh.position.set(s * 0.228, 0.475, 0); torso.add(sh); put(sh, loft([[-0.31, 0.056, 0.062], [-0.12, 0.065, 0.074], [0.0, 0.068, 0.078], [0.05, 0.045, 0.06]], { sides: 6 }), sleeve);
-    const el = new THREE.Group(); el.position.y = -0.3; sh.add(el); put(el, loft([[-0.25, 0.053, 0.056], [-0.22, 0.056, 0.06], [0.02, 0.058, 0.063]], { sides: 6 }), sleeve); put(el, loft([[-0.38, 0.026, 0.036, 0, 0.012], [-0.32, 0.037, 0.047], [-0.24, 0.035, 0.036]], { sides: 6 }), gloves); return { sh, el }; };
+    const el = new THREE.Group(); el.position.y = -0.3; sh.add(el); put(el, loft([[-0.25, 0.053, 0.056], [-0.22, 0.056, 0.06], [0.02, 0.058, 0.063]], { sides: 6 }), sleeve); put(el, merge([[loft([[-0.38, 0.026, 0.036, 0, 0.012], [-0.32, 0.037, 0.047], [-0.24, 0.035, 0.036]], { sides: 6 })], [loft([[-0.075, 0.009, 0.01], [0, 0.015, 0.016]], { sides: 5 }), -s * 0.03, -0.27, 0.026, -0.35, 0, -s * 0.45]]), gloves); return { sh, el }; };
   const leg = (s) => { const hip = new THREE.Group(); hip.position.set(s * 0.1, 0, 0); hips.add(hip); put(hip, loft([[-0.46, 0.068, 0.076], [-0.2, 0.084, 0.095], [0.04, 0.094, 0.11]], { sides: 6 }), trousers);
     const kn = new THREE.Group(); kn.position.y = -0.45; hip.add(kn); put(kn, loft([[-0.26, 0.064, 0.07], [-0.12, 0.07, 0.08], [0.02, 0.068, 0.076]], { sides: 6 }), trousers);
     put(kn, loft([[-0.4, 0.062, 0.076], [-0.2, 0.068, 0.076]], { sides: 6 }), boots); put(kn, loft([[-0.47, 0.064, 0.14, 0, 0.055], [-0.42, 0.064, 0.14, 0, 0.055], [-0.37, 0.05, 0.085, 0, 0.02]], { sides: 6 }), boots); return { hip, kn }; };
-  const L = arm(-1), R = arm(1), lL = leg(-1), lR = leg(1);
+  const L = arm(1), R = arm(-1), lL = leg(-1), lR = leg(1);
   // the head
   const neck = new THREE.Group(); neck.position.set(0, 0.57, 0.005); torso.add(neck);
   put(neck, loft(HEAD), M(face({ skin: hooded ? 0xa5866c : 0xb08f76, hair: hooded ? '#2a211a' : '#3e2c1e', stubble: hooded ? 70 : 0, seed: hooded ? 3 : 4 })));
@@ -80,12 +80,14 @@ export function createSurvivor(scene, kind = 'cap') {
     for (const s of [-1, 1]) put(torso, loft([[0.06, 0.018, 0.02, s * 0.15, 0.145], [0.32, 0.02, 0.022, s * 0.145, 0.158], [0.5, 0.02, 0.05, s * 0.13, 0.1]], { sides: 4 }), boots);
   }
   // what they carry: the hooded one a storm lantern, the other the pipe
-  const hand = new THREE.Group(); hand.position.set(0, -0.34, 0.02); (hooded ? L : R).el.add(hand);
+  const hand = new THREE.Group(); hand.position.set(0, -0.34, 0.02); L.el.add(hand);
   const glass = new THREE.MeshBasicMaterial({ color: 0x4a4030 }), iron = M(TEX.rust(12));
   if (hooded) { put(hand, loft([[-0.3, 0.06, 0.06], [-0.26, 0.06, 0.06]], { sides: 6, box: 1 }), iron); put(hand, new THREE.CylinderGeometry(0.036, 0.046, 0.13, 6), glass, 0, -0.195, 0); put(hand, loft([[-0.13, 0.052, 0.052], [-0.08, 0.024, 0.024]], { sides: 6, box: 1 }), iron); put(hand, new THREE.CylinderGeometry(0.004, 0.004, 0.09, 4), glass, 0, -0.04, 0); }
-  else { const pipe = put(hand, loft([[-0.62, 0.022, 0.022], [0.16, 0.022, 0.022]], { sides: 6, box: 1 }), iron); pipe.rotation.x = -0.5; }
-  let walk = 0, low = 0;
-  return { group: g, hand, glass,
+  const grip = new THREE.Group(); grip.position.set(0, -0.32, 0.02); R.el.add(grip);
+  put(grip, loft([[-0.62, 0.022, 0.022], [0.16, 0.022, 0.022]], { sides: 6, box: 1 }), iron);
+  const axe = new THREE.Group(); grip.add(axe); { const red = M(cloth(0x7a2018, null, 46)); put(axe, loft([[-0.075, 0.012, 0.13, 0, 0.07], [0.075, 0.012, 0.11, 0, 0.06]], { sides: 6, box: 0.4 }), red, 0, -0.54, 0); put(axe, loft([[-0.09, 0.006, 0.012], [0.09, 0.006, 0.012]], { sides: 4, shade: 0 }), mat({ color: 0xb8b8b0, vertexColors: true }), 0, -0.54, 0.2); } axe.visible = false;
+  let walk = 0, low = 0, blk = 0, held = 0;
+  return { group: g, hand, glass, kind,
     update(dt, t, v) {
       g.position.set(v.x, v.y || 0, v.z); g.rotation.y = v.face || 0;
       const sp = v.speed || 0, mv = Math.min(1, sp / 1.2), br = Math.sin(t * 1.5 + (hooded ? 0 : 2)) * 0.012; walk += dt * (sp * 4.2); low += ((v.crouch ? 1 : 0) - low) * Math.min(1, dt * 9);
@@ -93,7 +95,16 @@ export function createSurvivor(scene, kind = 'cap') {
       hips.position.y = 0.92 - Math.abs(Math.cos(walk)) * 0.03 * mv - low * 0.36;
       lL.hip.rotation.x = sw - low * 1.35; lR.hip.rotation.x = -sw - low * 0.75; lL.kn.rotation.x = Math.max(0, -s) * 0.8 * mv + low * 1.5; lR.kn.rotation.x = Math.max(0, s) * 0.8 * mv + low * 1.65;
       torso.rotation.x = 0.05 + mv * 0.07 + low * 0.45 + br; torso.rotation.y = s * 0.06 * mv; neck.rotation.x = -br - low * 0.35; neck.rotation.y = Math.sin(t * 0.43 + (hooded ? 0 : 1.7)) * 0.3 * (1 - mv);
-      L.sh.rotation.set(hooded ? -0.5 + sw * 0.15 : -sw * 0.8, 0, -0.1); L.el.rotation.x = hooded ? -0.75 : -0.25 - low * 0.5; R.sh.rotation.set(sw * 0.7 - 0.08, 0, 0.1); R.el.rotation.x = hooded ? -0.25 : -0.5;
+      L.sh.rotation.set(hooded ? -0.5 + sw * 0.15 : -sw * 0.8, 0, 0.1); L.el.rotation.set(hooded ? -0.75 : -0.25 - low * 0.5, 0, 0); R.sh.rotation.set(sw * 0.45 - 0.1, 0, -0.1); R.el.rotation.set(-0.5, 0, 0); grip.rotation.set(-0.5, 0, 0);
+      axe.visible = v.weapon === 'axe'; const q = (a, b, k) => a + (b - a) * k, e = (x) => (x < 0 ? 0 : x > 1 ? 1 : x * x * (3 - 2 * x));
+      // a swing: drawn back, through, and home. v.swing: { t, kind: 'r2l' | 'l2r' | 'over' | 'heavy' }
+      if (v.swing) { const T = v.swing.t, back = e(T / 0.07), hit = e((T - 0.05) / 0.13), home = 1 - e((T - 0.26) / 0.24), side = v.swing.kind === 'l2r' ? -1 : 1, over = v.swing.kind === 'over' || v.swing.kind === 'heavy', on = back * home;
+        torso.rotation.y += (over ? q(-0.35, 0.3, hit) : side * q(-0.85, 0.8, hit)) * on; torso.rotation.x += (over ? q(-0.18, 0.38, hit) : 0.12 * hit) * on;
+        R.sh.rotation.x = q(R.sh.rotation.x, over ? q(-2.8, -0.75, hit) : -1.3, on); R.sh.rotation.z = q(R.sh.rotation.z, over ? 0.1 : 0.15, on); R.el.rotation.x = q(-0.5, over ? q(-1.0, -0.15, hit) : -0.25, on); grip.rotation.x = q(-0.5, over ? q(-1.0, -0.35, hit) : -0.45, on); if (!hooded) L.sh.rotation.x = q(L.sh.rotation.x, -0.7, on); }
+      // guard up: the pipe across in front of the face
+      blk += ((v.block ? 1 : 0) - blk) * Math.min(1, dt * 14); if (blk > 0.01) { R.sh.rotation.x = q(R.sh.rotation.x, -1.25, blk); R.sh.rotation.z = q(R.sh.rotation.z, 0.25, blk); R.el.rotation.x = q(R.el.rotation.x, -0.95, blk); grip.rotation.set(q(grip.rotation.x, 0, blk), 0, 1.45 * blk); if (!hooded) { L.sh.rotation.x = q(L.sh.rotation.x, -1.2, blk); L.el.rotation.x = q(L.el.rotation.x, -1.0, blk); } torso.rotation.x += 0.1 * blk; }
+      // in her hands: off the ground, kicking
+      held += ((v.held ? 1 : 0) - held) * Math.min(1, dt * 8); if (held > 0.01) { const kick = Math.sin(t * 11); lL.hip.rotation.x = q(lL.hip.rotation.x, -0.35 + kick * 0.45, held); lR.hip.rotation.x = q(lR.hip.rotation.x, -0.35 - kick * 0.45, held); lL.kn.rotation.x = q(lL.kn.rotation.x, 0.7 - kick * 0.4, held); lR.kn.rotation.x = q(lR.kn.rotation.x, 0.7 + kick * 0.4, held); for (const a of [L, R]) { a.sh.rotation.x = q(a.sh.rotation.x, -1.9 + kick * 0.2, held); a.el.rotation.x = q(a.el.rotation.x, -0.8, held); } neck.rotation.x = q(neck.rotation.x, -0.5, held); }
       if (hooded) hand.rotation.set(1.25 + Math.sin(t * 1.9) * 0.05 + s * 0.12 * mv, 0, Math.sin(t * 1.3) * 0.05);    // the lantern hangs straight down, swinging
     } };
 }
@@ -133,7 +144,10 @@ export function dressWorker(model, kind = 'helmet', seed = 1) {
     else if (is(0.035, 0.025)) { if (kind === 'mask') o.visible = false; o.scale.set(0.45, 0.6, 1); o.position.set(Math.sign(o.position.x) * 0.038, 0.176, 0.144); }
     else if (is(0.1, 0.32)) set(loft([[-0.16, 0.046, 0.052], [0.05, 0.06, 0.066], [0.13, 0.062, 0.07], [0.18, 0.04, 0.05]], { sides: 6 }), sleeve);
     else if (is(0.085, 0.3)) set(loft([[-0.15, 0.03, 0.034], [0.04, 0.044, 0.048], [0.16, 0.044, 0.05]], { sides: 6 }), kind === 'mask' ? sleeve : skin);
-    else if (is(0.1, 0.14)) { set(loft([[-0.1, 0.02, 0.012, 0, 0.02], [-0.03, 0.044, 0.018], [0.06, 0.03, 0.026]], { sides: 6 }), skin); for (let k = -1; k <= 1; k++) { const f = add(o, loft([[-0.19, 0.006, 0.006, k * 0.034, 0.05], [-0.12, 0.009, 0.009, k * 0.03, 0.03], [-0.07, 0.011, 0.01, k * 0.022, 0.01]], { sides: 4 }), skin); f.rotation.z = k * 0.06; } }
+    else if (is(0.1, 0.14)) {                                       // a palm, four fingers and a thumb (on the inside, whichever arm it is)
+      const side = Math.sign(o.parent.parent.position.x) || 1, f = [[loft([[-0.075, 0.041, 0.013, 0, 0.012], [-0.03, 0.046, 0.019], [0.06, 0.03, 0.028]], { sides: 6 })]];
+      for (let k = 0; k < 4; k++) { const x = -0.033 + k * 0.022, len = [0.085, 0.105, 0.1, 0.075][side < 0 ? 3 - k : k]; f.push([loft([[-len, 0.0045, 0.005, 0, 0.034], [-len * 0.5, 0.0078, 0.0085, 0, 0.014], [0.01, 0.0095, 0.0105]], { sides: 4 }), x, -0.07, 0.01, 0, 0, (k - 1.5) * 0.07]); }
+      f.push([loft([[-0.085, 0.0055, 0.006, 0, 0.022], [-0.04, 0.0095, 0.01, 0, 0.008], [0.01, 0.013, 0.014]], { sides: 4 }), -side * 0.04, -0.005, 0.014, -0.25, 0, -side * 0.6]); set(merge(f), skin); }
     else if (is(0.14, 0.46)) set(loft([[-0.23, 0.066, 0.072], [0.05, 0.08, 0.09], [0.26, 0.088, 0.1]], { sides: 6 }), leg);
     else if (is(0.12, 0.44)) { set(loft([[-0.17, 0.062, 0.07], [0.02, 0.062, 0.072], [0.23, 0.064, 0.072]], { sides: 6 }), leg); add(o, loft([[-0.24, 0.06, 0.135, 0, 0.05], [-0.19, 0.06, 0.13, 0, 0.05], [-0.13, 0.055, 0.075, 0, 0.012]], { sides: 6 }), boot); }
   }

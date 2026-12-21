@@ -12,7 +12,9 @@ import { buildWorld } from './world.js';
 import { createNet } from './net.js';
 import { createLullaby, stepLullaby, NOISE, RULES, menace } from './lullaby.js';
 import { createAudio } from './audio.js';
-import { createLullabyModel } from './lullaby-model.js';
+import { createLullaby as createLullabyModel } from './lullaby-art.js';
+import { createSurvivor, dressWorker } from './people.js';
+import { snap } from './art.js';
 import { createShambler, stepShambler, hitShambler, inSlam, inGrab, alertPack, createPack, stepPack, separate, assignFlanks, shoveShambler, SH } from './shambler.js';
 import { createShamblerModel, updateDebris } from './shambler-model.js';
 import { roadX } from './world.js';
@@ -29,7 +31,7 @@ const townFog = new THREE.Color(0x646a62), fogCol = new THREE.Color();
 const camera = new THREE.PerspectiveCamera(62, 1, 0.05, 80);
 { const hl = new THREE.HemisphereLight(0x9aa39a, 0x1e1c18, 0.75); hl.layers.enableAll(); scene.add(hl); }
 const sun = new THREE.DirectionalLight(0xb8bfb4, 0.25); sun.position.set(-3, 8, 4); sun.layers.enableAll(); scene.add(sun);
-const resize = () => { const ih = 240; renderer.setSize(Math.round(ih * innerWidth / innerHeight), ih, false); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); };
+const resize = () => { const ih = 240; const iw = Math.round(ih * innerWidth / innerHeight); renderer.setSize(iw, ih, false); snap.value.set(iw * 0.46, ih * 0.46); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); };
 addEventListener('resize', resize); resize();
 
 const W = buildWorld(scene);
@@ -124,7 +126,8 @@ const PACKS = [[-44, 3], [-62, 4], [-80, 4], [-98, 5]].map(([z, n], i) => ({ P: 
 const SHS = [];
 PACKS.forEach(({ P, n }, pi) => { for (let k = 0; k < n; k++) { const a = k * 2.4; SHS.push(createShambler(P.x + Math.cos(a) * 1.6, P.z + Math.sin(a) * 1.6, pi)); } });
 SHS.forEach((S, i) => { S.grabber = i % 3 === 1; });   // about a third of them grab
-const shModels = SHS.map((_, i) => createShamblerModel(scene, i + 1));
+const worker = (i) => dressWorker(createShamblerModel(scene, i + 1), ['helmet', 'vest', 'mask'][i % 3], i + 1);   // the workers they used to be
+const shModels = SHS.map((_, i) => worker(i));
 const shView = SHS.map((S) => ({ x: S.x, z: S.z, face: S.face, mode: S.mode, t: 0, hp: S.hp, speed: 0, hitT: 0, hitHeavy: false, moanT: 2 + Math.random() * 10 }));
 let remoteSh = null;
 const shamblerCall = (e) => { net.event(e.k, e.d); onEvent(net.id, e.k, e.d); };
@@ -146,20 +149,19 @@ const nameTag = (text) => {
   const g = c.getContext('2d'); g.fillStyle = '#e8e8e0'; g.font = 'bold 26px sans-serif'; g.textAlign = 'center'; g.fillText(text, 128, 34);
   const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), depthWrite: false })); s.scale.set(1.6, 0.3, 1); return s;
 };
-const remoteMesh = (r) => {
+// how you look to the others: chosen on the title screen
+let myLook = localStorage.getItem('ly.look') || (Math.random() < 0.5 ? 'hood' : 'cap');
+for (const k of ['hood', 'cap']) { $('look-' + k).checked = myLook === k; $('look-' + k).addEventListener('change', () => { myLook = k; try { localStorage.setItem('ly.look', k); } catch {} }); }
+const remoteMesh = (r, look) => {
   let m = remoteMeshes.get(r.id);
+  if (m && look && m.userData.p.kind !== look) { removeRemote(r.id); m = null; }
   if (!m) {
-    m = new THREE.Group();
-    const b = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 1.5, 8), new THREE.MeshLambertMaterial({ color: 0xa8a49a }));
-    b.position.y = 0.85; m.add(b);
-    const h = new THREE.Mesh(new THREE.SphereGeometry(0.22, 8, 6), new THREE.MeshLambertMaterial({ color: 0xb8b0a0 })); h.position.y = 1.8; m.add(h);
-    m.userData.body = b; m.userData.head = h; m.userData.low = 0;
-    m.userData.tag = nameTag(r.name); m.userData.tag.position.y = 2.3; m.add(m.userData.tag); m.userData.tagName = r.name;
-    scene.add(m); remoteMeshes.set(r.id, m);
+    const p = createSurvivor(scene, look || 'cap'); m = p.group; p.glass.color.setHex(0xd08a40);
+    m.userData = { p, tag: nameTag(r.name), tagName: r.name, low: 0, speed: 0, sw: null, swing: null }; m.userData.tag.position.y = 2.2; m.add(m.userData.tag); remoteMeshes.set(r.id, m);
   }
   return m;
 };
-const removeRemote = (id) => { const m = remoteMeshes.get(id); if (m) { scene.remove(m); remoteMeshes.delete(id); } };
+const removeRemote = (id) => { const m = remoteMeshes.get(id); if (m) { scene.remove(m); if (m.userData.fake) scene.remove(m.userData.fake.group); remoteMeshes.delete(id); } };
 
 // ---------- caches: food (pale) and supplies (blue-grey), in four rarities; rarer ones are more likely deeper out ----------
 // time: how long a full search takes (s); total: what a full search yields; you get it bit by bit as you search
@@ -801,7 +803,7 @@ function release() {
   let kind = 'r2l';
   if (!heavy) { chainI = me.atk.chain ? (chainI + 1) % CHAIN.length : 0; kind = CHAIN[chainI]; }
   else chainI = -1;
-  me.atk = { phase: 'swing', t: 0, heavy, done: false, kind, from: { ...wpn } };
+  me.atk = { phase: 'swing', t: 0, heavy, done: false, kind, from: { ...wpn } }; me.swings = (me.swings || 0) + 1; me.swingKind = heavy ? 'heavy' : kind;   // (so the others see it)
   snd('swing', heavy ? 'heavy' : 'swing', heavy ? 1 : 0.7);
   kick(kind === 'over' ? -0.03 : heavy ? -0.03 : -0.015, kind === 'over' ? 0 : kind === 'l2r' ? -0.5 : 0.5);   // the body turns into the swing
 }
@@ -1387,7 +1389,7 @@ function frame() {
   });
   noises.length = 0;
   const md = Math.hypot(me.x - monsterView.x, me.z - monsterView.z);
-  M.update(dt, t, { ...monsterView, dist: md, look: lookTarget() });
+  M.update(dt, t, { ...monsterView, dist: md, look: monsterView.mode === 'listen' && monsterView.tx !== undefined ? { x: monsterView.tx, z: monsterView.tz } : lookTarget() });   // listening, she turns to the noise, not to you
   // in the gatehouse passage she draws herself in, narrow, so she fits between the walls
   squeeze += ((W.inPassage(monsterView.x, monsterView.z) || Math.abs(monsterView.x) < 2 && monsterView.z > -W.PASSAGE - 1.5 && monsterView.z < 0.5 ? 0.6 : 1) - squeeze) * Math.min(1, dt * 3);
   M.group.scale.set(squeeze, 1, 0.8 + 0.2 * squeeze);
@@ -1452,13 +1454,15 @@ function frame() {
   seeThings = me.alive && (seeThings ? me.sanity <= 10 : me.sanity <= 2);
   for (const r of net.remotes.values()) {
     const d = net.sample(r); if (!d) continue;
-    const m = remoteMesh(r);
-    m.position.set(d.x, d.y || 0, d.z); m.rotation.y = d.yaw; m.visible = d.alive !== false && !seeThings;
-    // crouching: the pawn squats down (and its name tag with it)
-    const U = m.userData; U.low += ((d.cr ? 1 : 0) - U.low) * Math.min(1, dt * 10);
-    const sq = 1 - 0.35 * U.low; U.body.scale.y = sq; U.body.position.y = 0.85 * sq; U.head.position.y = 1.8 - 0.62 * U.low; U.tag.position.y = 2.3 - 0.62 * U.low;
+    const m = remoteMesh(r, d.lk), U = m.userData; m.visible = d.alive !== false && !seeThings;
+    // how fast they're really going, the swing they've just started, and whether she has them in the air
+    const go = Math.hypot(d.x - (U.px ?? d.x), d.z - (U.pz ?? d.z)) / Math.max(dt, 1e-3); U.px = d.x; U.pz = d.z; U.speed += (Math.min(6, go) - U.speed) * Math.min(1, dt * 10);
+    if (d.sw !== undefined) { if (U.sw !== null && d.sw !== U.sw) U.swing = { t: 0, kind: d.sk }; U.sw = d.sw; } if (U.swing && (U.swing.t += dt) > 0.5) U.swing = null;
+    const mine = M.attack && M.attack.victim === r.id, up = mine ? (M.attack.lift || 0) * 1.05 : 0;
+    U.p.update(dt, t, { x: d.x, y: (d.y || 0) + up, z: d.z, face: d.yaw + Math.PI, speed: mine ? 0 : U.speed, crouch: !!d.cr, block: !!d.bl, swing: U.swing, weapon: d.wp, held: up > 0.05 });
+    U.low += ((d.cr ? 1 : 0) - U.low) * Math.min(1, dt * 10); U.tag.position.y = 2.2 - 0.4 * U.low;
     // out of your mind: your friends look like them (only to you), shambling and moaning
-    if (seeThings && !m.userData.fake) m.userData.fake = createShamblerModel(scene, 40 + remoteMeshes.size);
+    if (seeThings && !m.userData.fake) m.userData.fake = worker(40 + remoteMeshes.size);
     const fk = m.userData.fake;
     if (fk) {
       fk.group.visible = seeThings && d.alive !== false;
@@ -1467,9 +1471,9 @@ function frame() {
         if ((m.userData.moanT = (m.userData.moanT ?? 3) - dt) <= 0) { m.userData.moanT = 4 + Math.random() * 6; snd('sh-moan', 'groan', 0.8, d); }
       }
     }
-    if (m.userData.tagName !== r.name) { m.remove(m.userData.tag); m.userData.tag = nameTag(r.name); m.userData.tag.position.y = 2.3; m.add(m.userData.tag); m.userData.tagName = r.name; }
+    if (m.userData.tagName !== r.name) { m.remove(m.userData.tag); m.userData.tag = nameTag(r.name); m.add(m.userData.tag); m.userData.tagName = r.name; }
   }
-  net.sendState({ x: +me.x.toFixed(2), y: +(me.y + (me.jh || 0)).toFixed(2), z: +me.z.toFixed(2), yaw: +me.yaw.toFixed(3), mv: moving ? 1 : 0, cr: me.crouch ? 1 : 0, alive: me.alive && me.held !== 'eaten' });
+  net.sendState({ x: +me.x.toFixed(2), y: +(me.y + (me.jh || 0)).toFixed(2), z: +me.z.toFixed(2), yaw: +me.yaw.toFixed(3), mv: moving ? 1 : 0, cr: me.crouch ? 1 : 0, alive: me.alive && me.held !== 'eaten', lk: myLook, bl: me.block ? 1 : 0, sw: me.swings || 0, sk: me.swingKind, wp: me.weapon });
 
   // ---- camera ----
   // peeking: hold Q or E. Only your head leans out; your body (what monsters see) stays put.
@@ -1532,4 +1536,4 @@ function frame() {
 frame();
 
 // for automated tests only: ?debug exposes the state
-if (new URLSearchParams(location.search).has('debug')) window.__ly = { me, L, M, W, SHS, shView, enabled, caches, wpn, raid, hatch, toggleRaid, useHatch, gate, inner, get food() { return townFood; }, get stock() { return shopStock; }, net, town, upgrade, setWeapon, die };
+if (new URLSearchParams(location.search).has('debug')) window.__ly = { me, L, M, W, SHS, shView, enabled, caches, wpn, raid, hatch, toggleRaid, useHatch, gate, inner, get food() { return townFood; }, get stock() { return shopStock; }, net, town, upgrade, setWeapon, die, shModels, remoteMeshes, info: renderer.info };

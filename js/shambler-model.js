@@ -57,16 +57,12 @@ export function createShamblerModel(scene, seed = 1) {
   // the bit that flies off: a copy of the part, thrown out into the world
   const throwOff = (limb) => {
     const src = parts[limb], g2 = new T.Group();
-    src.updateWorldMatrix(true, false);
-    if (limb === 'head') { const h = new T.Mesh(new T.BoxGeometry(0.22, 0.27, 0.24), skin); g2.add(h); }
-    else {
-      const fore = new T.Group(); fore.add(new T.Mesh(new T.BoxGeometry(0.085, 0.3, 0.085), skin));
-      const hand = new T.Mesh(new T.BoxGeometry(0.1, 0.14, 0.05), skin); hand.position.y = -0.2; fore.add(hand);
-      if (limb.startsWith('arm')) { const up = new T.Mesh(new T.BoxGeometry(0.1, 0.32, 0.1), shirt); up.position.y = 0.3; fore.add(up); fore.position.y = -0.15; }
-      g2.add(fore);
-    }
-    const end = new T.Mesh(new T.BoxGeometry(0.1, 0.04, 0.1), wound); end.position.y = limb === 'head' ? -0.14 : limb.startsWith('arm') ? 0.47 : 0.16; g2.add(end);
-    src.getWorldPosition(g2.position); g2.quaternion.setFromRotationMatrix(src.matrixWorld);
+    src.updateWorldMatrix(true, true);
+    // the very thing that was there (sleeve, hand, hard hat and all), turning about its own middle
+    const piece = src.clone(true), mid = new T.Vector3(0, limb === 'head' ? 0.15 : limb.startsWith('arm') ? -0.36 : -0.2, 0);
+    piece.position.copy(mid).negate(); piece.rotation.set(0, 0, 0); piece.visible = true; g2.add(piece);
+    const end = new T.Mesh(new T.BoxGeometry(0.085, 0.03, 0.085), wound); end.position.y = -mid.y + (limb === 'head' ? -0.04 : 0.01); g2.add(end);
+    g2.position.copy(mid).applyMatrix4(src.matrixWorld); g2.quaternion.setFromRotationMatrix(src.matrixWorld);
     scene.add(g2);
     const out = new T.Vector3(limb.endsWith('L') ? -1 : limb.endsWith('R') ? 1 : 0, 0, -0.5).applyQuaternion(g.quaternion);
     debris.push({ m: g2, vx: out.x * (1 + Math.random()) + (Math.random() - 0.5), vy: 1.5 + Math.random() * 2, vz: out.z * (1 + Math.random()) + (Math.random() - 0.5),
