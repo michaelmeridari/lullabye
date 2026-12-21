@@ -348,9 +348,9 @@ function lootStep(dt, moving) {
 }
 
 // ---------- melee: tap for a quick swing, hold for a heavy one ----------
-const ATK = { light: { dmg: 25, hitAt: 0.09, len: 0.58, noise: 6 }, heavy: { dmg: 50, hitAt: 0.15, len: 0.55, noise: 9 }, heavyHold: 0.35, reach: 2.4, arc: 0.85, overhead: 35 };
+const ATK = { light: { dmg: 25, hitAt: 0.09, len: 0.44, noise: 6 }, heavy: { dmg: 50, hitAt: 0.15, len: 0.55, noise: 9 }, heavyHold: 0.35, reach: 2.4, arc: 0.85, overhead: 35 };
 // quick swings chain: right to left, a backhand left to right, then an overhead chop (keep the rhythm)
-const CHAIN = ['r2l', 'l2r', 'over'], CHAIN_GAP = 0.9;
+const CHAIN = ['r2l', 'l2r', 'over'], CHAIN_GAP = 0.8;
 let chainI = 0, lastSwingEnd = -9;
 function release() {
   const heavy = me.atk.t >= ATK.heavyHold, now = performance.now() / 1000;
@@ -690,7 +690,7 @@ function frame() {
         const lunge = (me.atk.heavy ? 2.2 : 1.2) * dt;
         [me.x, me.z] = W.collide(me.x - Math.sin(me.yaw) * lunge, me.z - Math.cos(me.yaw) * lunge, 0.35);
       }
-      const canChain = me.atk.queued && !me.atk.heavy && me.atk.done && me.atk.t >= w.hitAt + (me.atk.result === 'miss' ? 0.55 : 0.48);
+      const canChain = me.atk.queued && !me.atk.heavy && me.atk.done && me.atk.t >= w.hitAt + (me.atk.result === 'miss' ? 0.38 : 0.32);
       if (canChain || me.atk.t >= (me.atk.len || w.len)) {
         const queued = me.atk.queued; me.atk = null; lastSwingEnd = performance.now() / 1000;
         if (queued && me.alive && !me.held && !me.clutch && !me.block) { me.atk = { phase: 'charge', t: 0, chain: true }; release(); }
