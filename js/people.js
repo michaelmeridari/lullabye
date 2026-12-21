@@ -1,0 +1,140 @@
+// The people: survivors (the players) and the workers the shamblers used to be.
+//   const p = createSurvivor(scene, 'hood' | 'cap');  p.group; p.update(dt, t, { x, y, z, face, speed, crouch })
+//   dressWorker(createShamblerModel(scene, seed), 'helmet' | 'vest' | 'mask')   puts clothes and a face on the
+//   game's own shambler: every pose, lost limb and stagger carries on working.
+import * as THREE from 'three';
+import { mat, loft, paint, mottled, noiseTile, rng, TEX } from './art.js';
+
+const cloth = (base, draw, seed = 2, amt = 0.3) => paint(64, 64, mottled(base, { seed, amt, grain: 0.08 }), draw);
+const grime = (g, r, n, from = 34) => { for (let i = 0; i < n; i++) { g.fillStyle = `rgba(${r() < 0.6 ? '30,24,16' : '70,54,34'},${0.15 + r() * 0.3})`; g.fillRect(r() * 64 | 0, from + r() * (64 - from) | 0, 1 + r() * 5 | 0, 1 + r() * 4 | 0); } };
+
+// a face, painted small: the middle of the texture is the front of the head
+const face = ({ skin, hair, dead = false, stubble = 0, seed = 1 }) => paint(64, 64, mottled(skin, { seed, amt: dead ? 0.35 : 0.12, grain: 0.04 }), (g) => {
+  const r = rng(seed * 13 + 1), f = (c, x, y, w, h) => { g.fillStyle = c; g.fillRect(x, y, w, h); };
+  f('rgba(0,0,0,0.28)', 0, 48, 64, 16); f('rgba(0,0,0,0.16)', 21, 32, 3, 14); f('rgba(0,0,0,0.16)', 40, 32, 3, 14);      // under the jaw, the cheeks
+  const sock = dead ? 'rgba(24,14,14,0.85)' : 'rgba(44,24,18,0.5)';
+  f(sock, 24, 25, 7, dead ? 7 : 5); f(sock, 33, 25, 7, dead ? 7 : 5);
+  if (!dead) { f('#cfc8b8', 25, 27, 5, 2); f('#cfc8b8', 34, 27, 5, 2); f('#15110e', 27, 27, 2, 2); f('#15110e', 36, 27, 2, 2); f(hair, 24, 23, 7, 1); f(hair, 33, 23, 7, 1); }
+  f('rgba(255,235,210,0.14)', 31, 24, 2, 10); f('rgba(0,0,0,0.35)', 30, 35, 4, 2);                                      // the nose
+  if (dead) { f('#0a0404', 27, 40, 10, 8); f('#6a6048', 28, 40, 2, 2); f('#6a6048', 33, 40, 2, 2); f('rgba(70,10,8,0.85)', 26, 47, 12, 9); f('rgba(70,10,8,0.6)', 29, 56, 5, 8); for (let i = 0; i < 26; i++) f('rgba(40,30,34,0.35)', r() * 64 | 0, r() * 60 | 0, 1, 2 + r() * 5 | 0); }
+  else f('rgba(70,30,26,0.75)', 28, 41, 8, 1);
+  for (let i = 0; i < stubble; i++) f('rgba(30,24,20,0.45)', 21 + r() * 22 | 0, 37 + r() * 13 | 0, 1, 1);
+  if (dead) { for (let x = 0; x < 64; x += 1) if (r() < 0.62) f(hair, x, r() * 5 | 0, 1, 6 + r() * (x > 18 && x < 46 ? 8 : 24) | 0); }        // what's left of it, in strands
+  else { f(hair, 0, 0, 64, 15); f(hair, 0, 15, 17, 18); f(hair, 47, 15, 17, 18); for (let x = 17; x < 47; x += 2) f(hair, x, 15, 2, r() * 5 | 0); }
+});
+const HEAD = [[0, 0.055, 0.06, 0, -0.012], [0.05, 0.062, 0.07, 0, 0], [0.09, 0.08, 0.098, 0, 0.012], [0.16, 0.094, 0.108, 0, 0.01], [0.235, 0.099, 0.114, 0, 0], [0.295, 0.082, 0.096, 0, -0.004], [0.325, 0.04, 0.05, 0, -0.006]];
+const fur = (c, seed = 5) => { const t = paint(32, 32, mottled(c, { seed, amt: 0.5, grain: 0.3, cells: 8 })); t.repeat.set(4, 1); return t; };
+
+export function createSurvivor(scene, kind = 'cap') {
+  const hooded = kind === 'hood', r = rng(hooded ? 11 : 23);
+  const g = new THREE.Group(); scene.add(g);
+  const M = (map, o = {}) => mat({ map, vertexColors: true, ...o });
+  const put = (parent, geo, m, x = 0, y = 0, z = 0) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); parent.add(o); return o; };
+  // the hooded one: a long waxed parka, olive. The other: a short quilted work jacket, faded blue, belted.
+  const coatT = hooded ? cloth(0x4b4d3a, (c) => {
+    c.fillStyle = 'rgba(12,12,8,0.7)'; c.fillRect(32, 6, 1, 58); c.fillStyle = 'rgba(255,250,220,0.1)'; c.fillRect(33, 6, 1, 58);
+    for (const x of [19, 37]) { c.fillStyle = 'rgba(12,12,8,0.5)'; c.strokeStyle = 'rgba(12,12,8,0.6)'; c.strokeRect(x + 0.5, 30.5, 8, 9); c.fillRect(x, 30, 9, 3); c.strokeRect(x + 0.5, 12.5, 7, 7); }
+    c.fillStyle = 'rgba(14,12,8,0.45)'; c.fillRect(0, 27, 64, 1); grime(c, r, 60, 40);
+  }, 31) : cloth(0x3d4a58, (c) => {
+    for (let x = 0; x < 64; x += 5) { c.fillStyle = 'rgba(0,0,0,0.38)'; c.fillRect(x, 0, 1, 64); c.fillStyle = 'rgba(255,255,255,0.07)'; c.fillRect(x + 2, 0, 1, 64); }   // quilted in channels
+    c.fillStyle = 'rgba(8,8,10,0.75)'; c.fillRect(32, 4, 1, 60); c.fillStyle = '#8a7a50'; for (const y of [12, 22, 32, 50]) c.fillRect(34, y, 2, 2);
+    c.fillStyle = '#2b2018'; c.fillRect(0, 40, 64, 5); c.fillStyle = '#a89a68'; c.fillRect(29, 40, 7, 5); c.fillStyle = '#2b2018'; c.fillRect(31, 41, 3, 3);
+    c.fillStyle = '#6a4438'; c.fillRect(17, 24, 8, 7); c.fillStyle = 'rgba(0,0,0,0.5)'; c.strokeStyle = 'rgba(200,180,150,0.4)'; c.strokeRect(17.5, 24.5, 7, 6);                        // a patch, sewn on
+    grime(c, r, 50, 36);
+  }, 32);
+  const coat = M(coatT), sleeve = M(cloth(hooded ? 0x474936 : 0x394654, (c) => { if (!hooded) for (let y = 0; y < 64; y += 8) { c.fillStyle = 'rgba(0,0,0,0.32)'; c.fillRect(0, y, 64, 1); } c.fillStyle = 'rgba(0,0,0,0.35)'; c.fillRect(0, 56, 64, 2); grime(c, r, 20, 40); }, 33));
+  const trousers = M(cloth(hooded ? 0x3a352e : 0x45403a, (c) => { c.fillStyle = 'rgba(0,0,0,0.25)'; c.fillRect(31, 0, 1, 64); grime(c, r, 50, 30); }, 34)), boots = M(cloth(0x25201b, null, 35)), gloves = M(cloth(hooded ? 0x3a2c20 : 0x5a5348, null, 36));
+  const scarf = M(cloth(hooded ? 0x7a3d30 : 0x8c8468, (c) => { for (let y = 0; y < 64; y += 6) { c.fillStyle = 'rgba(0,0,0,0.3)'; c.fillRect(0, y, 64, 2); } }, 37));
+  const hips = new THREE.Group(); g.add(hips); const torso = new THREE.Group(); hips.add(torso);
+  put(torso, loft(hooded
+    ? [[-0.46, 0.25, 0.19], [-0.2, 0.225, 0.17], [0.05, 0.2, 0.15], [0.3, 0.235, 0.155], [0.46, 0.265, 0.14], [0.535, 0.23, 0.115], [0.6, 0.08, 0.075]]
+    : [[-0.17, 0.225, 0.165], [-0.02, 0.205, 0.15], [0.03, 0.2, 0.148], [0.28, 0.25, 0.168], [0.45, 0.275, 0.145], [0.53, 0.24, 0.12], [0.6, 0.08, 0.075]]), coat);
+  // arms and legs, jointed as the shambler's are
+  const arm = (s) => { const sh = new THREE.Group(); sh.position.set(s * 0.228, 0.475, 0); torso.add(sh); put(sh, loft([[-0.31, 0.056, 0.062], [-0.12, 0.065, 0.074], [0.0, 0.068, 0.078], [0.05, 0.045, 0.06]], { sides: 6 }), sleeve);
+    const el = new THREE.Group(); el.position.y = -0.3; sh.add(el); put(el, loft([[-0.25, 0.053, 0.056], [-0.22, 0.056, 0.06], [0.02, 0.058, 0.063]], { sides: 6 }), sleeve); put(el, loft([[-0.38, 0.026, 0.036, 0, 0.012], [-0.32, 0.037, 0.047], [-0.24, 0.035, 0.036]], { sides: 6 }), gloves); return { sh, el }; };
+  const leg = (s) => { const hip = new THREE.Group(); hip.position.set(s * 0.1, 0, 0); hips.add(hip); put(hip, loft([[-0.46, 0.068, 0.076], [-0.2, 0.084, 0.095], [0.04, 0.094, 0.11]], { sides: 6 }), trousers);
+    const kn = new THREE.Group(); kn.position.y = -0.45; hip.add(kn); put(kn, loft([[-0.26, 0.064, 0.07], [-0.12, 0.07, 0.08], [0.02, 0.068, 0.076]], { sides: 6 }), trousers);
+    put(kn, loft([[-0.4, 0.062, 0.076], [-0.2, 0.068, 0.076]], { sides: 6 }), boots); put(kn, loft([[-0.47, 0.064, 0.14, 0, 0.055], [-0.42, 0.064, 0.14, 0, 0.055], [-0.37, 0.05, 0.085, 0, 0.02]], { sides: 6 }), boots); return { hip, kn }; };
+  const L = arm(-1), R = arm(1), lL = leg(-1), lR = leg(1);
+  // the head
+  const neck = new THREE.Group(); neck.position.set(0, 0.57, 0.005); torso.add(neck);
+  put(neck, loft(HEAD), M(face({ skin: hooded ? 0xa5866c : 0xb08f76, hair: hooded ? '#2a211a' : '#3e2c1e', stubble: hooded ? 70 : 0, seed: hooded ? 3 : 4 })));
+  put(neck, loft([[-0.045, 0.135, 0.13], [0.01, 0.13, 0.135, 0, 0.012], [0.05, 0.1, 0.11, 0, 0.012]], { shade: 0.5 }), scarf);
+  if (hooded) {
+    const hood = M(coatT, { side: THREE.DoubleSide }), rim = M(fur(0x6a5c48));
+    put(neck, loft([[-0.03, 0.15, 0.14, 0, -0.02], [0.1, 0.138, 0.145, 0, -0.012], [0.24, 0.138, 0.15, 0, -0.012], [0.34, 0.1, 0.115, 0, -0.02], [0.385, 0.02, 0.03, 0, -0.03]], { arc: [0.66, 1.34], sides: 8 }), hood);
+    const ring = new THREE.TorusGeometry(0.118, 0.026, 5, 12); ring.scale(1, 1.42, 1.2); ring.setAttribute('color', new THREE.Float32BufferAttribute(new Array(ring.attributes.position.count * 3).fill(1), 3));
+    put(neck, ring, rim, 0, 0.18, 0.072).rotation.x = -0.1;
+    put(neck, loft([[0.045, 0.092, 0.116, 0, 0.018], [0.125, 0.099, 0.123, 0, 0.018]], { shade: 0.1 }), scarf);              // pulled up over the mouth
+  } else {
+    const hide = M(cloth(0x54483a, null, 41)), f = M(fur(0x7d6c56));
+    put(neck, loft([[0.225, 0.122, 0.136], [0.31, 0.126, 0.14], [0.385, 0.1, 0.112], [0.405, 0.05, 0.06]]), hide);
+    put(neck, loft([[0.225, 0.09, 0.02, 0, 0.128], [0.325, 0.088, 0.018, 0, 0.146]], { sides: 6, box: 0.5 }), f);                 // the brow flap
+    for (const s of [-1, 1]) { const e = put(neck, loft([[0.035, 0.02, 0.045], [0.12, 0.026, 0.066], [0.27, 0.024, 0.075]], { sides: 6, box: 0.5 }), f, s * 0.118, 0, -0.005); e.rotation.z = s * 0.16; }
+    // a big frame pack: a bedroll across the top, a pot hanging off it
+    const pack = M(cloth(0x5c5338, (c) => { c.fillStyle = 'rgba(20,16,10,0.75)'; c.fillRect(0, 18, 64, 2); c.fillRect(10, 0, 3, 64); c.fillRect(50, 0, 3, 64); c.fillRect(20, 34, 24, 1); grime(c, r, 40); }, 42));
+    put(torso, loft([[0.02, 0.17, 0.09], [0.08, 0.19, 0.115], [0.4, 0.185, 0.11], [0.5, 0.15, 0.08]], { sides: 8, box: 0.45 }), pack, 0, 0, -0.25);
+    const roll = put(torso, loft([[-0.25, 0.085, 0.085], [0.25, 0.085, 0.085]], { sides: 7, box: 1, shade: 0 }), M(cloth(0x6e5e58, (c) => { for (const y of [12, 50]) { c.fillStyle = '#1e1812'; c.fillRect(0, y, 64, 3); } }, 43)), 0, 0.59, -0.25); roll.rotation.z = Math.PI / 2;
+    put(torso, loft([[-0.09, 0.05, 0.05], [0, 0.058, 0.058]], { sides: 7, box: 1 }), M(TEX.rust(9)), 0.2, 0.12, -0.31);
+    for (const s of [-1, 1]) put(torso, loft([[0.06, 0.018, 0.02, s * 0.15, 0.145], [0.32, 0.02, 0.022, s * 0.145, 0.158], [0.5, 0.02, 0.05, s * 0.13, 0.1]], { sides: 4 }), boots);
+  }
+  // what they carry: the hooded one a storm lantern, the other the pipe
+  const hand = new THREE.Group(); hand.position.set(0, -0.34, 0.02); (hooded ? L : R).el.add(hand);
+  const glass = new THREE.MeshBasicMaterial({ color: 0x4a4030 }), iron = M(TEX.rust(12));
+  if (hooded) { put(hand, loft([[-0.3, 0.06, 0.06], [-0.26, 0.06, 0.06]], { sides: 6, box: 1 }), iron); put(hand, new THREE.CylinderGeometry(0.036, 0.046, 0.13, 6), glass, 0, -0.195, 0); put(hand, loft([[-0.13, 0.052, 0.052], [-0.08, 0.024, 0.024]], { sides: 6, box: 1 }), iron); put(hand, new THREE.CylinderGeometry(0.004, 0.004, 0.09, 4), glass, 0, -0.04, 0); }
+  else { const pipe = put(hand, loft([[-0.62, 0.022, 0.022], [0.16, 0.022, 0.022]], { sides: 6, box: 1 }), iron); pipe.rotation.x = -0.5; }
+  let walk = 0, low = 0;
+  return { group: g, hand, glass,
+    update(dt, t, v) {
+      g.position.set(v.x, v.y || 0, v.z); g.rotation.y = v.face || 0;
+      const sp = v.speed || 0, mv = Math.min(1, sp / 1.2), br = Math.sin(t * 1.5 + (hooded ? 0 : 2)) * 0.012; walk += dt * (sp * 4.2); low += ((v.crouch ? 1 : 0) - low) * Math.min(1, dt * 9);
+      const s = Math.sin(walk), sw = s * 0.5 * mv;
+      hips.position.y = 0.92 - Math.abs(Math.cos(walk)) * 0.03 * mv - low * 0.36;
+      lL.hip.rotation.x = sw - low * 1.35; lR.hip.rotation.x = -sw - low * 0.75; lL.kn.rotation.x = Math.max(0, -s) * 0.8 * mv + low * 1.5; lR.kn.rotation.x = Math.max(0, s) * 0.8 * mv + low * 1.65;
+      torso.rotation.x = 0.05 + mv * 0.07 + low * 0.45 + br; torso.rotation.y = s * 0.06 * mv; neck.rotation.x = -br - low * 0.35; neck.rotation.y = Math.sin(t * 0.43 + (hooded ? 0 : 1.7)) * 0.3 * (1 - mv);
+      L.sh.rotation.set(hooded ? -0.5 + sw * 0.15 : -sw * 0.8, 0, -0.1); L.el.rotation.x = hooded ? -0.75 : -0.25 - low * 0.5; R.sh.rotation.set(sw * 0.7 - 0.08, 0, 0.1); R.el.rotation.x = hooded ? -0.25 : -0.5;
+      if (hooded) hand.rotation.set(1.25 + Math.sin(t * 1.9) * 0.05 + s * 0.12 * mv, 0, Math.sin(t * 1.3) * 0.05);    // the lantern hangs straight down, swinging
+    } };
+}
+
+// ---------- the workers ----------
+const blood = (g, r, n) => { for (let i = 0; i < n; i++) { g.fillStyle = `rgba(${50 + r() * 30 | 0},10,8,${0.4 + r() * 0.4})`; g.fillRect(24 + r() * 18 | 0, r() * 34 | 0, 1 + r() * 5 | 0, 2 + r() * 8 | 0); } };
+export function dressWorker(model, kind = 'helmet', seed = 1) {
+  const r = rng(seed * 57 + 9), M = (map, o = {}) => mat({ map, vertexColors: true, ...o });
+  const over = { helmet: 0x34465a, vest: 0x3a3a38, mask: 0x3c4034 }[kind];
+  const chestT = cloth(over, (c) => {
+    if (kind === 'helmet') {                                    // blue overalls: a bib and straps over a grey vest
+      c.fillStyle = '#7a756a'; c.fillRect(0, 0, 64, 24); c.fillStyle = '#33455a'; c.fillRect(21, 14, 22, 12); for (const x of [21, 38, 6, 53]) c.fillRect(x, 0, 5, 24);
+      c.fillStyle = '#a89c70'; c.fillRect(22, 13, 3, 3); c.fillRect(39, 13, 3, 3); c.strokeStyle = 'rgba(10,14,20,0.7)'; c.strokeRect(27.5, 17.5, 9, 7);
+    } else if (kind === 'vest') {                               // a hi-vis vest gone brown, its bands dull
+      c.fillStyle = '#8a5426'; c.fillRect(0, 0, 26, 50); c.fillRect(38, 0, 26, 50); c.fillStyle = '#7d7a72'; c.fillRect(26, 0, 12, 50);
+      c.fillStyle = '#a8a690'; c.fillRect(0, 24, 26, 5); c.fillRect(38, 24, 26, 5); c.fillRect(19, 0, 4, 24); c.fillRect(41, 0, 4, 24); c.fillStyle = 'rgba(0,0,0,0.5)'; c.fillRect(25, 0, 1, 50); c.fillRect(38, 0, 1, 50);
+    } else {                                                    // a rubber apron, black and split
+      c.fillStyle = '#1d1c1a'; c.fillRect(17, 8, 30, 56); c.fillStyle = 'rgba(190,190,170,0.13)'; c.fillRect(21, 10, 3, 50); c.fillStyle = '#3a3226'; c.fillRect(0, 34, 64, 3); c.fillRect(22, 0, 3, 9); c.fillRect(39, 0, 3, 9);
+    }
+    grime(c, r, 90, 10); blood(c, r, kind === 'mask' ? 5 : 11);
+  }, seed + 50, 0.35);
+  const top = M(chestT), leg = M(cloth(over, (c) => { grime(c, r, 90, 8); }, seed + 51, 0.4)), sleeve = M(cloth(kind === 'helmet' ? 0x7a756a : over, (c) => grime(c, r, 50, 10), seed + 52));
+  const skinT = cloth(0x55584b, (c) => { for (let i = 0; i < 26; i++) { c.fillStyle = 'rgba(48,40,50,0.4)'; c.fillRect(r() * 64 | 0, r() * 64 | 0, 1, 4 + r() * 10 | 0); } for (let i = 0; i < 40; i++) { const y = 26 + r() * 38; c.fillStyle = `rgba(58,12,9,${(y - 20) / 60})`; c.fillRect(r() * 64 | 0, y | 0, 2 + r() * 6 | 0, 3 + r() * 8 | 0); } }, seed + 53), skin = M(skinT), boot = M(cloth(0x211d19, null, 35));
+  const headM = M(face({ skin: 0xb0b19c, hair: ['#4a4238', '#5c564a', '#3c342c'][seed % 3], dead: true, seed: seed + 6 }));
+  const add = (o, geo, m) => { const x = new THREE.Mesh(geo, m); o.add(x); return x; };
+  const jobs = [];
+  model.group.traverse((o) => { const q = o.isMesh && o.geometry.parameters; if (q && q.width) jobs.push([o, q.width, q.height]); });
+  for (const [o, w, h] of jobs) {
+    const is = (a, b) => Math.abs(w - a) < 0.004 && Math.abs(h - b) < 0.004, set = (geo, m) => { o.geometry = geo; o.material = m; };
+    if (is(0.46, 0.6)) set(loft([[-0.36, 0.18, 0.13], [-0.2, 0.185, 0.13], [0.06, 0.215, 0.14, 0, -0.01], [0.19, 0.275, 0.13, 0, -0.025], [0.265, 0.25, 0.105, 0, -0.03], [0.335, 0.07, 0.07, 0, -0.01]]), top);
+    else if (is(0.16, 0.2)) o.visible = false;                                                                                  // (the blood's in the cloth now)
+    else if (is(0.22, 0.27)) {
+      set(loft(HEAD.map(([y, a, b, c, d]) => [y - 0.17, a * 1.03, b * 1.02, c, d])), headM);
+      if (kind === 'helmet') { const m = M(paint(32, 32, mottled(0xa87a34, { seed: 6, amt: 0.4 }), (c) => { c.fillStyle = 'rgba(20,16,12,0.8)'; c.fillRect(18, 4, 1, 14); c.fillRect(19, 12, 4, 1); })); add(o, loft([[0.055, 0.142, 0.17, 0, 0.022], [0.07, 0.118, 0.135], [0.14, 0.108, 0.124], [0.18, 0.05, 0.06]], { box: 0.9 }), m).rotation.z = 0.12; }
+      if (kind === 'mask') { const rub = M(cloth(0x23231f, null, 44)); add(o, loft([[-0.12, 0.07, 0.105, 0, 0.012], [-0.02, 0.1, 0.124, 0, 0.012], [0.08, 0.104, 0.126, 0, 0.005], [0.16, 0.05, 0.06]]), rub); const can = add(o, new THREE.CylinderGeometry(0.036, 0.036, 0.09, 7), mat({ color: 0x4a4c3e })); can.rotation.x = Math.PI / 2 - 0.3; can.position.set(0, -0.085, 0.145); for (const s of [-1, 1]) { const e = add(o, new THREE.CylinderGeometry(0.028, 0.028, 0.02, 7), new THREE.MeshBasicMaterial({ color: 0x6f745c })); e.rotation.x = Math.PI / 2; e.position.set(s * 0.045, 0.012, 0.13); } }
+    } else if (is(0.18, 0.06)) { if (kind === 'mask') o.visible = false; else set(loft([[-0.035, 0.05, 0.05, 0, 0.018], [0.02, 0.062, 0.062, 0, 0.012]], { sides: 6 }), skin); }
+    else if (is(0.035, 0.025)) { if (kind === 'mask') o.visible = false; o.scale.set(0.5, 0.7, 1); o.position.z = 0.142; }
+    else if (is(0.1, 0.32)) set(loft([[-0.16, 0.046, 0.052], [0.05, 0.06, 0.066], [0.13, 0.062, 0.07], [0.18, 0.04, 0.05]], { sides: 6 }), sleeve);
+    else if (is(0.085, 0.3)) set(loft([[-0.15, 0.03, 0.034], [0.04, 0.044, 0.048], [0.16, 0.044, 0.05]], { sides: 6 }), kind === 'mask' ? sleeve : skin);
+    else if (is(0.1, 0.14)) { set(loft([[-0.1, 0.02, 0.012, 0, 0.02], [-0.03, 0.044, 0.018], [0.06, 0.03, 0.026]], { sides: 6 }), skin); for (let k = -1; k <= 1; k++) { const f = add(o, loft([[-0.19, 0.006, 0.006, k * 0.034, 0.05], [-0.12, 0.009, 0.009, k * 0.03, 0.03], [-0.07, 0.011, 0.01, k * 0.022, 0.01]], { sides: 4 }), skin); f.rotation.z = k * 0.06; } }
+    else if (is(0.14, 0.46)) set(loft([[-0.23, 0.066, 0.072], [0.05, 0.08, 0.09], [0.26, 0.088, 0.1]], { sides: 6 }), leg);
+    else if (is(0.12, 0.44)) { set(loft([[-0.17, 0.062, 0.07], [0.02, 0.062, 0.072], [0.23, 0.064, 0.072]], { sides: 6 }), leg); add(o, loft([[-0.24, 0.06, 0.135, 0, 0.05], [-0.19, 0.06, 0.13, 0, 0.05], [-0.13, 0.055, 0.075, 0, 0.012]], { sides: 6 }), boot); }
+  }
+  return model;
+}

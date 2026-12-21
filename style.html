@@ -5,17 +5,29 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Lullabye: style test</title>
 <style>
-html,body{margin:0;height:100%;background:#000;overflow:hidden;font:13px/1.5 ui-monospace,Menlo,Consolas,monospace;color:#d8d6cc}
-#c{position:fixed;inset:0;width:100%;height:100%;image-rendering:pixelated;image-rendering:crisp-edges}
-#hud{position:fixed;left:12px;top:10px;background:rgba(0,0,0,.55);padding:8px 12px;max-width:min(560px,90vw)}
-#hud b{color:#fff;font-weight:600}
-.gone{display:none}
+html,body{margin:0;height:100%;background:#000;overflow:hidden;font:14px/1.45 ui-monospace,Menlo,Consolas,monospace;color:#d8d3c2;overscroll-behavior:none;-webkit-user-select:none;user-select:none}
+#c{position:fixed;inset:0;width:100%;height:100%;image-rendering:pixelated;touch-action:none}
+#hud{position:fixed;left:0;right:0;bottom:0;padding:12px max(12px,env(safe-area-inset-left)) calc(12px + env(safe-area-inset-bottom));display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;background:linear-gradient(transparent,rgba(0,0,0,.72));pointer-events:none}
+.row{display:flex;gap:6px;align-items:center}
+button{pointer-events:auto;font:inherit;color:#d8d3c2;background:rgba(18,17,14,.72);border:1px solid rgba(216,211,194,.28);padding:8px 13px;min-height:40px;cursor:pointer;touch-action:manipulation}
+button:hover{border-color:rgba(216,211,194,.7)}button:focus-visible{outline:2px solid #e0a050;outline-offset:2px}
+button.on{background:#d8d3c2;color:#15130f}
+#view{min-width:11em;text-align:center}
+#look{color:#a8a390}#help{color:#8f8a78;font-size:12px}
+#walk{display:none}
+@media (pointer:coarse){#walk{display:block}#help{display:none}}
+@media (max-width:700px){#look{width:100%}#view{min-width:9.5em}}
+.gone{display:none!important}
 </style>
 </head>
 <body>
-<canvas id="c"></canvas>
-<div id="hud"><b>Lullabye: style test</b><br><span id="look"></span><br><span id="view"></span><br>
-1 2 3 the looks · V next place · click, then W A S D and the mouse to walk (Shift faster) · H hide this</div>
+<canvas id="c" aria-label="A walk-round view of the Lullabye style test"></canvas>
+<div id="hud">
+  <div class="row"><button id="l1">Day</button><button id="l2">Night</button><button id="l3">Fog</button><button id="lt">Pass a day</button></div>
+  <div class="row"><button id="prev" aria-label="Previous place">&lt;</button><span id="view"></span><button id="next" aria-label="Next place">&gt;</button><button id="walk">Walk</button></div>
+  <span id="look"></span>
+  <span id="help">1 2 3 T looks, V next place, click then WASD and mouse to walk, Shift faster, H hides this</span>
+</div>
 <script type="module" src="style.js"></script>
 </body>
 </html>
