@@ -210,7 +210,7 @@ const PI = Math.PI, VIEWS = [
 let vi = 0; const me = { x: 0, z: 0, yaw: 0, pitch: 0 };
 const go = (i) => { vi = (i + VIEWS.length) % VIEWS.length; const { name, ...v } = VIEWS[vi]; Object.assign(me, { low: 0 }, v); const on = name === 'The Lullaby'; her.home = on ? ROAD : GATE; her.x = her.home[0]; her.z = her.home[1]; $('moods').classList.toggle('gone', !on); $('look').textContent = LOOKS[look].name; setMood('rock'); $('view').textContent = name; };
 const keys = new Set();
-addEventListener('keydown', (e) => { const k = e.key.toLowerCase(); keys.add(k); if (LOOKS[k]) setLook(+k); if (k === 't') dayPass(); if (k === 'v') go(vi + 1); if (k === 'g' && VIEWS[vi].name === 'The Lullaby') { const q = Object.keys(MOODS); setMood(q[(q.indexOf(her.mood) + 1) % q.length]); } if (k === 'h') $('hud').classList.toggle('gone'); });
+addEventListener('keydown', (e) => { const k = e.key.toLowerCase(); keys.add(k); if (LOOKS[k]) setLook(+k); if (k === 't') dayPass(); if (k === 'v') go(vi + 1); if (k === 'g' && VIEWS[vi].name !== 'The Lullaby') go(VIEWS.findIndex((q) => q.name === 'The Lullaby')); else if (k === 'g') { const q = Object.keys(MOODS); setMood(q[(q.indexOf(her.mood) + 1) % q.length]); } if (k === 'h') $('hud').classList.toggle('gone'); });
 addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase())); addEventListener('blur', () => keys.clear());
 for (const i of [1, 2, 3]) $('l' + i).addEventListener('click', () => setLook(i)); $('lt').addEventListener('click', dayPass); $('next').addEventListener('click', () => go(vi + 1)); $('prev').addEventListener('click', () => go(vi - 1));
 const turn = (dx, dy) => { me.yaw -= dx; me.pitch = Math.max(-1.3, Math.min(1.3, me.pitch - dy)); };
