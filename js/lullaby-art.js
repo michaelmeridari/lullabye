@@ -20,10 +20,10 @@ export function createLullaby(scene) {
   });
   const fabric = (folds, rag, seed) => mat({ map: cloth(folds, rag, seed), vertexColors: true, alphaTest: rag ? 0.5 : 0, side: rag ? THREE.DoubleSide : THREE.FrontSide });
   // the gown: narrow, stooped at the shoulder, spreading into the floor. Its folds deepen on the way down.
-  const PROF = [[0.0, 0.66, 0.62, -0.06], [0.2, 0.57, 0.54, -0.05], [0.45, 0.45, 0.42, -0.04], [0.75, 0.35, 0.32, -0.04], [1.05, 0.27, 0.235, -0.04], [1.35, 0.215, 0.18, -0.03], [1.6, 0.21, 0.165, 0.0], [1.85, 0.235, 0.165, 0.02], [2.05, 0.245, 0.15, 0.02], [2.17, 0.17, 0.12, 0.03], [2.27, 0.07, 0.07, 0.05]];
+  const PROF = [[-0.16, 0.76, 0.72, -0.06], [0.0, 0.66, 0.62, -0.06], [0.2, 0.57, 0.54, -0.05], [0.45, 0.45, 0.42, -0.04], [0.75, 0.35, 0.32, -0.04], [1.05, 0.27, 0.235, -0.04], [1.35, 0.215, 0.18, -0.03], [1.6, 0.21, 0.165, 0.0], [1.85, 0.235, 0.165, 0.02], [2.05, 0.245, 0.15, 0.02], [2.17, 0.17, 0.12, 0.03], [2.27, 0.07, 0.07, 0.05]];
   const gown = loft(PROF.map(([y, a, b, z]) => [y, a, b, 0, z]), { sides: 20, box: 1, shade: 0.45 }), base = gown.attributes.position;
   for (let i = 0; i < base.count; i++) { const x = base.getX(i), y = base.getY(i), z = base.getZ(i), k = clamp(1.5 - y, 0, 1.5), q = 1 + Math.sin(Math.atan2(z, x) * 7 + y) * 0.1 * k; base.setX(i, x * q); base.setZ(i, z * q); }
-  gown.computeVertexNormals(); const rest = Float32Array.from(base.array); put(body, gown, fabric(9, 0, 1)).frustumCulled = false;
+  gown.computeVertexNormals(); const rest = Float32Array.from(base.array); const gownM = fabric(9, 0, 1); put(body, gown, gownM).frustumCulled = false;
   // a shawl over the shoulders in two layers, open at the front, in tatters
   put(body, loft([[1.02, 0.4, 0.33, 0, -0.03], [1.4, 0.345, 0.27, 0, -0.02], [1.8, 0.33, 0.225, 0, 0], [2.03, 0.315, 0.19, 0, 0.0], [2.2, 0.19, 0.15, 0, 0.0], [2.33, 0.1, 0.12, 0, 0.0]], { arc: [0.6, 1.4], sides: 14, box: 1, shade: 0.3 }), fabric(7, 0.75, 2));
   put(body, loft([[1.55, 0.375, 0.27, 0, -0.01], [1.88, 0.36, 0.235, 0, 0], [2.07, 0.325, 0.2, 0, 0], [2.23, 0.2, 0.165, 0, 0.0], [2.36, 0.115, 0.13, 0, 0]], { arc: [0.57, 1.43], sides: 14, box: 1, shade: 0.2 }), fabric(6, 0.8, 3));
@@ -87,17 +87,25 @@ export function createLullaby(scene) {
   const arms = [makeArm(-1), makeArm(1)];
   // the bundle: old white swaddling, knotted, with nothing in it
   const bundle = new THREE.Group(); body.add(bundle); { const m = mat({ map: paint(64, 64, mottled(0x9a917c, { seed: 51, amt: 0.35 }), (g) => { g.lineWidth = 1; for (let i = -5; i < 9; i++) for (const d of [30, -30]) { const y = i * 17 + (d < 0 ? 38 : 0); g.strokeStyle = 'rgba(40,32,26,0.42)'; g.beginPath(); g.moveTo(0, y); g.lineTo(64, y + d); g.stroke(); g.strokeStyle = 'rgba(255,250,230,0.1)'; g.beginPath(); g.moveTo(0, y + 1.5); g.lineTo(64, y + d + 1.5); g.stroke(); } g.fillStyle = '#5c5244'; g.fillRect(0, 22, 64, 3); for (let i = 0; i < 50; i++) { g.fillStyle = 'rgba(46,30,20,0.3)'; g.fillRect(r() * 64 | 0, r() * 64 | 0, 2 + r() * 5 | 0, 1 + r() * 4 | 0); } }), vertexColors: true });
-    put(bundle, loft([[-0.27, 0.03, 0.03], [-0.2, 0.065, 0.06], [0, 0.092, 0.085], [0.13, 0.088, 0.085], [0.24, 0.075, 0.075]], { sides: 8, box: 1, shade: 0 }), m); put(bundle, new THREE.CircleGeometry(0.062, 8), new THREE.MeshBasicMaterial({ color: 0x040304 }), 0, 0.243, 0).rotation.x = -Math.PI / 2;
-    put(bundle, loft([[0.2, 0.085, 0.085], [0.29, 0.07, 0.075], [0.3, 0.06, 0.065]], { sides: 8, arc: [0.6, 1.4], box: 1, shade: 0 }), m).material.side = THREE.DoubleSide; }
+    put(bundle, loft([[-0.27, 0.03, 0.03], [-0.2, 0.065, 0.06], [0, 0.092, 0.085], [0.12, 0.086, 0.082], [0.19, 0.07, 0.07], [0.215, 0.03, 0.03]], { sides: 9, box: 1, shade: 0 }), m);
+    // the end by her face: the cloth folded up into a little hood, open towards her. Inside, folds going back into the dark, and nobody.
+    const hd = new THREE.Group(); hd.position.y = 0.2; hd.rotation.y = 0.85; bundle.add(hd); const outer = mat({ map: m.map, vertexColors: true, side: THREE.DoubleSide }), pocket = mat({ map: paint(32, 32, (u, v) => { const front = clamp(1 - Math.abs(u - 0.5) * 2.6, 0, 1), q = (0.16 + front * 0.6) * (0.75 + 0.35 * Math.sin(v * 26 + N.at(4, u, v) * 5)); return [112 * q, 100 * q, 82 * q]; }), vertexColors: true, side: THREE.DoubleSide });
+    put(hd, loft([[-0.05, 0.088, 0.086], [0.03, 0.098, 0.096, 0, -0.002], [0.1, 0.092, 0.092, 0, -0.004], [0.155, 0.066, 0.07, 0, -0.008], [0.185, 0.026, 0.03, 0, -0.012], [0.19, 0.002, 0.002, 0, -0.012]], { sides: 10, arc: [0.66, 1.34], box: 1, shade: 0 }), outer);
+    put(hd, loft([[-0.045, 0.07, 0.055, 0, 0.012], [0.0, 0.08, 0.07, 0, -0.012], [0.09, 0.076, 0.07, 0, -0.012], [0.145, 0.04, 0.045, 0, -0.012]], { sides: 9, arc: [0.64, 1.36], box: 1, shade: 0 }), pocket);
+    put(hd, loft([[-0.075, 0.087, 0.085], [-0.04, 0.09, 0.09], [-0.012, 0.074, 0.08, 0, 0.004], [-0.03, 0.045, 0.04, 0, 0.0]], { sides: 10, box: 1, shade: 0 }), outer);                 // the lower edge, tucked in
+    const rim = new THREE.TorusGeometry(0.078, 0.0135, 5, 14); { const q = rim.attributes.position; for (let i = 0; i < q.count; i++) { const h = Math.atan2(q.getY(i), q.getX(i)); q.setZ(i, q.getZ(i) + Math.sin(h * 3 + 1) * 0.005 - Math.max(0, Math.sin(h)) * 0.035); } rim.scale(1.04, 1.18, 1); rim.setAttribute('color', new THREE.Float32BufferAttribute(new Array(q.count * 3).fill(1), 3)); rim.computeVertexNormals(); }
+    put(hd, rim, outer, 0, 0.055, 0.05); }
 
-  // ---------- what she stands on: roots, or hair, or neither ----------
+  // ---------- what she stands on: the gown, gone to roots ----------
   // each one starts well inside the gown and goes wherever the gown goes, so none ever comes away from her
   const gownR = (y) => { let i = 1; while (i < PROF.length - 1 && PROF[i][0] < y) i++; const [a, b] = [PROF[i - 1], PROF[i]]; return L(a[2], b[2], clamp((y - a[0]) / (b[0] - a[0]), 0, 1)); };
   const TN = 11, TR = 5, COUNT = 34, tendrils = [], tGeo = new THREE.BufferGeometry(); {
     for (let k = 0; k < COUNT; k++) { const a = k / COUNT * 6.283 + (r() - 0.5) * 0.3, big = k % 4 === 0, h0 = big ? 0.5 + r() * 0.35 : 0.1 + r() * 0.4, r0 = gownR(h0) * 0.45, reach = gownR(h0) * 0.55 + (big ? 1.0 + r() * 0.75 : 0.4 + r() * 0.8), curl = (r() - 0.5) * 1.5, b = []; for (let s = 0; s <= TN; s++) { const u = s / TN, q = a + curl * u * u, d = r0 + u * reach; b.push([Math.cos(q) * d, h0 * Math.pow(1 - u, 1.7) + 0.03 + (big ? Math.sin(u * 7 + k) * 0.05 * u * (1 - u) * 4 : 0), Math.sin(q) * d]); } tendrils.push({ b, a, ph: r() * 6, w: big ? 0.085 + r() * 0.035 : 0.03 + r() * 0.03 }); }
     const idx = []; for (let k = 0; k < COUNT; k++) for (let s = 0; s < TN; s++) for (let q = 0; q < TR; q++) { const o = k * (TN + 1) * TR, a = o + s * TR + q, b = o + s * TR + (q + 1) % TR; idx.push(a, a + TR, b, b, a + TR, b + TR); }
     tGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(COUNT * (TN + 1) * TR * 3), 3)); tGeo.setIndex(idx);
-    const m = new THREE.Mesh(tGeo, mat({ color: 0x131113, specular: 0x34383c, shininess: 22, side: THREE.DoubleSide })); m.frustumCulled = false; monster.add(m);
+    // the same cloth as the gown, folds running along them: it's the dress that's reaching
+    const uv = []; for (let k = 0; k < COUNT; k++) for (let s = 0; s <= TN; s++) for (let q = 0; q < TR; q++) uv.push(k * 0.137 + Math.abs(q / TR * 2 - 1) * (tendrils[k].w > 0.08 ? 0.24 : 0.1), 0.04 + s / TN * 0.45); tGeo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    const m = new THREE.Mesh(tGeo, mat({ map: gownM.map, color: 0x929292, side: THREE.DoubleSide })); m.frustumCulled = false; monster.add(m);
   }
   const _p = Array.from({ length: TN + 1 }, () => new THREE.Vector3()), _t = new THREE.Vector3(), _r = new THREE.Vector3(), _a = new THREE.Vector3(), _b = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
   const crawlStep = (t, trail, crawl, stir) => {
@@ -117,7 +125,7 @@ export function createLullaby(scene) {
   const maw = new THREE.PointLight(0xff2a18, 0, 2.6); maw.position.set(0, 2.5, 0.45); monster.add(maw);
 
   // ---------- poses: [shoulder x, z, elbow x, z, wrist x, z], written for her left; the right mirrors z ----------
-  const CRADLE = [[-0.5, -0.42, -1.2, 0.98, -0.5, 0.75], [-0.32, -0.4, -1.42, 0.9, -0.55, 0.7]], REACH = [-1.42, -0.2, -0.14, -0.1, 0.25, 0], LIFT = [-1.5, -0.5, 0, 0.65, 0.1, 0];
+  const CRADLE = [[-0.52, -0.4, -1.12, 1.2, -0.35, 0.5], [-0.42, -0.4, -1.3, 1.12, -0.35, 0.5]], REACH = [-1.42, -0.2, -0.14, -0.1, 0.25, 0], LIFT = [-1.5, -0.5, 0, 0.65, 0.1, 0];
   const M = { group: monster, attack: null, parts: { gown: base, body, tendrils } }; let facing = 0, hunt = 0, open = 0, lunge = 0, lift = 0, bite = 0, headYaw = 0, armYaw = 0, go = 0; const STRETCH = (2.5 - 0.7) / 2.2;
   M.grab = (victim) => { M.attack = { t: 0.7, victim, ate: false, screeched: false }; }; M.drop = () => { M.attack = null; }; M.eat = () => { if (M.attack) { M.attack.ate = true; M.attack.t = Math.max(M.attack.t, 2.5); } }; M.faceWorld = (v) => face.getWorldPosition(v);
   M.update = (dt, t, s) => {
@@ -131,7 +139,10 @@ export function createLullaby(scene) {
     const twitch = hunt * Math.sin(t * 7) * Math.sin(t * 2.3) * 0.28; neck.rotation.z = (0.24 + rock * 0.05) * calm * (1 - listen) + listen * 0.5 + twitch; neck.rotation.x = L(0.3 * calm * (1 - listen) + Math.sin(t * 0.3) * 0.03 - open * 0.2, -0.04, lift);
     arms.forEach((a, i) => { const c = CRADLE[i], q = hunt, jit = Math.sin(t * 6 + i * 2) * 0.05 * hunt, P = c.map((x, j) => L(L(x, REACH[j], q), LIFT[j], lift)), m = -a.s; a.sh.rotation.set(P[0] + jit + rock * 0.03 * calm, 0, P[1] * m); a.el.rotation.set(P[2], 0, P[3] * m); a.wr.rotation.set(P[4], 0, P[5] * m);
       for (const f of a.fingers) { const sp = f.thumb ? -a.s * 0.75 : (f.i - 1.5) * 0.13, curl = L(0.5 + Math.max(0, Math.sin(t * 1.15 * 2 + f.i * 0.7)) * 0.16, 0.22 + Math.sin(t * 5 + f.i * 1.3 + i) * 0.14, hunt); f.f.rotation.set(-curl * (f.thumb ? 0.5 : 0.8), 0, sp * (0.35 + hunt)); f.k.rotation.x = -curl * 1.25 - bite * 0.5; } });
-    const hold = 1 - ease(hunt * 1.6); bundle.visible = hold > 0.02; bundle.scale.setScalar(Math.max(0.01, hold)); bundle.position.set(-0.03, 1.62 + rock * 0.012, 0.37 - hunt * 0.3); bundle.rotation.set(-0.22, 0.1, 1.2 + rock * 0.07, 'YXZ');       // taken back into the dark when she hunts
+    const hold = 1 - ease(hunt * 1.6); bundle.visible = hold > 0.02; bundle.scale.setScalar(Math.max(0.01, hold)); bundle.rotation.set(-0.15, 0.08, 1.2 + rock * 0.07, 'YXZ');       // taken back into the dark when she hunts
+    if (bundle.visible) {                                              // it lies on her forearms, wherever the rocking takes them
+      armRig.updateMatrix(); _b.set(0, 0, 0); for (const a of arms) { a.sh.updateMatrix(); a.el.updateMatrix(); a.wr.updateMatrix(); _b.add(_a.set(0, 0.02, 0).applyMatrix4(a.wr.matrix).applyMatrix4(a.el.matrix).applyMatrix4(a.sh.matrix).applyMatrix4(armRig.matrix)); }
+      _b.multiplyScalar(0.5); bundle.position.set(L(_b.x - 0.02, 0, hunt), L(_b.y + 0.105, 1.6, hunt), L(_b.z - 0.035, 0.05, hunt)); }
     // the face comes apart
     halves[0].rotation.y = -open * 1.15; halves[1].rotation.y = open * 1.15; halves.forEach((h, i) => { h.position.x = (i ? 1 : -1) * (0.1 + open * 0.035); h.rotation.z = (i ? -1 : 1) * open * 0.16; }); throat.scale.set(1 + open * 0.5, 1 + open * 0.15, 0.5 + open * 0.7); maw.intensity = open * 0.45;
     const near = A ? 1 : Math.max(clamp((3.9 - s.dist) / 2.2, 0, 1), hunt * 0.85); eyes.forEach((e, i) => { const late = i < 2 ? 1 : clamp(near * 1.8 - 0.8, 0, 1); e.material.opacity = near * late * (1 - open) * (0.74 + 0.26 * Math.sin(t * 13 + i * 2)); e.scale.setScalar(e.userData.s * (0.8 + near * 0.3 + open * 0.4)); });
