@@ -412,7 +412,12 @@ function useGatehouse() {
   }
   // the town gate: wound open, and wound shut again (it stays where you leave it)
   if (!inner.open) {
-    if (gate.state !== 'shut') { say('The outer gate is open. The town gate won\'t open until it\'s shut.', 2.5); return true; }
+    if (gate.state === 'open') {          // left open (by someone out there): this winch takes it down first
+      me.crank = { t: 0, need: GATE.lower, noiseT: 0, dir: 'down', winch: which };
+      say('The outer gate\'s open. Winding it shut from here first...', 1.8);
+      return true;
+    }
+    if (gate.state !== 'shut') { say('The outer gate is moving. Wait for it.', 1.5); return true; }
     if (passageOccupied()) { say('The town gate won\'t open with them in here.', 2.5); return true; }
     me.crank = { t: 0, need: GATE.townWind, noiseT: 99, dir: 'townOpen', winch: which };
     say('Winding the town gate open...', 1.2);
@@ -481,6 +486,7 @@ const RAID = { len: 300, outer: 120, inner: 80, steals: 3, stealEvery: 2.5, back
 const raid = { on: false, t: 0, hp: { outer: 0, inner: 0 }, told: {}, bells: 0, bellT: 0, endT: 0 };
 let shopStock = 20;
 const GOALS = { outer: { x: 0, z: -W.PASSAGE - 0.75 }, inner: { x: 0, z: -0.85 }, food: { x: 0, z: 9.1 }, shop: { x: -11, z: 5.6 }, out: { x: roadX(-45), z: -45 } };
+const GATES_AT = { outer: { x: 0, z: -W.PASSAGE - 0.75, gz: -W.PASSAGE }, inner: { x: 0, z: -0.85, gz: -0.1 } };
 const RAID_B = { x0: -30, x1: 30, z0: W.bounds.z0, z1: 21 };
 function raidGoal(S) {
   if (S.raid === 'leave') return GOALS.out;
@@ -536,7 +542,16 @@ function raidStep(dt) {
   // killing them doesn't end it)
   if (raid.on) { raid.t += dt; if (raid.t >= RAID.len || raid.t > 20 && !SHS.some((S) => S.raid === 'go')) toggleRaid(); }
   SHS.forEach((S, i) => {
-    if (!S.raid || S.mode !== 'idle') return;
+    if (!S.raid) return;
+    if (S.raid === 'go' && S.mode === 'chase') {
+      // after someone on the other side of a shut gate (they can see you down the passage): they beat on it
+      for (const [g, G] of [['outer', GATES_AT.outer], ['inner', GATES_AT.inner]]) {
+        if (!(g === 'outer' ? W.gateShut() : W.innerShut())) continue;
+        const tz = S.target ? S.target.z : -99;
+        if (Math.hypot(S.x - G.x, S.z - G.z) < 1.9 && tz > G.gz) { S.bash = g; S.face = 0; S.mode = 'windup'; S.t = 0; return; }
+      }
+    }
+    if (S.mode !== 'idle') return;
     if (S.raid === 'leave') { if (S.z < -20) { S.raid = null; S.y = 0; } return; }
     const g = raidGoal(S), d = Math.hypot(S.x - g.x, S.z - g.z);
     if (g === GOALS.outer || g === GOALS.inner) {
