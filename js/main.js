@@ -45,7 +45,10 @@ const me = {
   atk: null, block: false, guard: 100, guardT: 0, guardRest: 0, dodge: null, dodgeCd: 0, hurtT: 0, loot: null, crank: null, weapon: 'pipe',
 };
 let generation = Number(localStorage.getItem('ly.gen') || 1);
-const roman = (n) => ['', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'][n] || String(n);
+const roman = (n) => {                     // any generation: XIV, XXIII, ...
+  let out = ''; for (const [v, r] of [[1000, 'M'], [900, 'CM'], [500, 'D'], [400, 'CD'], [100, 'C'], [90, 'XC'], [50, 'L'], [40, 'XL'], [10, 'X'], [9, 'IX'], [5, 'V'], [4, 'IV'], [1, 'I']]) while (n >= v) { out += r; n -= v; }
+  return out;
+};
 
 // ---------- network ----------
 const net = createNet({
@@ -171,11 +174,11 @@ const updateGlints = (t) => { for (const c of caches) if (c.glint && !c.taken) {
 // ---------- events from the others (and the host's monster calls) ----------
 function onEvent(from, k, d) {
   if (k === 'n' && d) makeNoise(d.x, d.z, d.r, from, false);
-  else if (k === 'grab' && d) { M.grab(d.id); if (d.id === net.id) grabbed(); }
+  else if (k === 'grab' && d) { M.grab(d.id); if (d.id === net.id && me.alive) grabbed(); }
   else if (k === 'drop' && d) { M.drop(); if (d.id === net.id) dropped(); }
   else if (k === 'eat' && d) {
     M.eat();
-    if (d.id === net.id) eaten();
+    if (d.id === net.id) { if (me.alive) eaten(); }
     else { const dd = Math.hypot(me.x - monsterView.x, me.z - monsterView.z); if (dd < 25) A.eaten(Math.max(0.15, 1 - dd / 25)); }
   }
   else if (k === 'cache' && d) { const c = caches[d.i]; if (c) { c.taken = true; c.m.visible = false; } }
@@ -311,7 +314,7 @@ function hurt(n, cause, shake) {
   if (me.health <= 0) { me.health = 0; die(cause); }
 }
 function die(cause) {
-  if (!me.alive && cause !== 'lullaby') return;
+  if (!me.alive) return;                 // already dead: once is enough (one name on the plaque)
   me.alive = false; me.cause = cause; me.deadT = 0; me.atk = null; me.block = false;
   if (me.weapon === 'axe') {               // it drops where you fall, for someone else to find
     const d = { x: +me.x.toFixed(2), z: +me.z.toFixed(2), r: 'er', need: 1.2, total: 0 };

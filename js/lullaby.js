@@ -53,7 +53,7 @@ export function stepLullaby(L, dt, players, noises, opts = {}) {
   const ev = [];
   L.clock += dt; L.t += dt;
   // someone it has just eaten may still look alive for a moment over the network: leave them be
-  L.eaten = (L.eaten || []).filter((e) => L.clock - e.at < 5);
+  L.eaten = (L.eaten || []).filter((e) => L.clock - e.at < 30);   // (30 s: long enough that no one is eaten twice)
   const alive = players.filter((p) => p.alive && !isSafe(p.x, p.z) && !L.eaten.some((e) => e.id === p.id));
 
   // ---- senses: it hears well and sees poorly ----
