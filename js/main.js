@@ -540,9 +540,14 @@ const raid = { eerie: null, smashT: 0, on: false, t: 0, hp: { outer: 120, inner:
 let shopStock = 20;
 const GOALS = { outer: { x: 0, z: -W.PASSAGE - 0.75 }, inner: { x: 0, z: -0.85 }, food: { x: 0, z: 9.1 }, shop: { x: -11, z: 5.6 }, out: { x: roadX(-45), z: -45 } };
 const GATES_AT = { outer: { x: 0, z: -W.PASSAGE - 0.75, gz: -W.PASSAGE }, inner: { x: 0, z: -0.85, gz: -0.1 } };
+const GOALS_OUT = { inner: { x: 0, z: 0.75 }, outer: { x: 0, z: -W.PASSAGE + 0.75 } };   // the inside face of each gate
 const RAID_B = { x0: -30, x1: 30, z0: W.bounds.z0, z1: 21 };
 function raidGoal(S) {
-  if (S.raid === 'leave') return GOALS.out;
+  if (S.raid === 'leave') {                // on the way out: through the gates, from the inside
+    if (S.z > -0.1 && W.innerShut()) return GOALS_OUT.inner;
+    if (S.z > -W.PASSAGE && W.gateShut()) return GOALS_OUT.outer;
+    return GOALS.out;
+  }
   if (S.z < -W.PASSAGE + 0.2 && W.gateShut()) return GOALS.outer;
   if (S.z < 0.3 && W.innerShut()) return GOALS.inner;
   return S.side === 'food' ? GOALS.food : GOALS.shop;
@@ -606,7 +611,13 @@ function raidStep(dt) {
       }
     }
     if (S.mode !== 'idle') return;
-    if (S.raid === 'leave') { if (S.z < -20) { S.raid = null; S.y = 0; } return; }
+    if (S.raid === 'leave') {
+      if (S.z < -20) { S.raid = null; S.y = 0; return; }
+      // shut in (someone put a gate back): they batter their way out
+      const g = raidGoal(S), which = g === GOALS_OUT.inner ? 'inner' : g === GOALS_OUT.outer ? 'outer' : null;
+      if (which && Math.hypot(S.x - g.x, S.z - g.z) < 1.9) { S.bash = which; S.face = Math.PI; S.mode = 'windup'; S.t = 0; }
+      return;
+    }
     const g = raidGoal(S), d = Math.hypot(S.x - g.x, S.z - g.z);
     if (g === GOALS.outer || g === GOALS.inner) {
       if (d < 1.9) { S.bash = g === GOALS.outer ? 'outer' : 'inner'; S.face = 0; S.mode = 'windup'; S.t = 0; }
