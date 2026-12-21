@@ -42,7 +42,7 @@ const me = {
   x: W.spots.spawn.x, z: W.spots.spawn.z, yaw: 0, y: W.floorAt(W.spots.spawn.x, W.spots.spawn.z, -3), pitch: 0, name: 'Wanderer',
   health: 100, hunger: 100, sanity: 100, supplies: 0, food: 0, stones: 3, cap: 10,
   alive: true, crouch: false, held: null, heldT: 0, stepT: 0, muttT: 0, deadT: 0, cause: null,
-  atk: null, block: false, dodge: null, dodgeCd: 0, hurtT: 0, loot: null, crank: null, weapon: 'pipe',
+  atk: null, block: false, guard: 100, guardT: 0, guardRest: 0, dodge: null, dodgeCd: 0, hurtT: 0, loot: null, crank: null, weapon: 'pipe',
 };
 let generation = Number(localStorage.getItem('ly.gen') || 1);
 const roman = (n) => ['', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'][n] || String(n);
@@ -191,9 +191,11 @@ function onEvent(from, k, d) {
       if (me.dodge && me.dodge.t < 0.35) { say('Dodged.', 1); snd('swing', 'swing', 0.5, d); }
       else if (me.block) {
         // you take it on the pipe: a clang and a thud, the world catches for a beat, you're shoved back half a step
+        // the block stops it, but each one costs you guard; run out and your guard breaks
         snd('block-hit', 'block', 1); A.fx('hit', 0.6);
-        hurt(SH.damage * SH.blocked * armHurt(d), 'shambler', 0.15);
+        me.guard -= GUARD.perBlock * armHurt(d); me.guardRest = GUARD.restAfter;
         kick(0.07, 1.0); hitStop = Math.max(hitStop, 0.07); me.blockHitT = 0.3;
+        if (me.guard <= 0) guardBreak();
         const dx = me.x - d.x, dz = me.z - d.z, dl = Math.hypot(dx, dz) || 1;
         me.shove = { x: dx / dl, z: dz / dl, t: 0 };
       }
@@ -210,7 +212,17 @@ function onEvent(from, k, d) {
     if (!A.play('gate-break', 1, { x: at.x, y: 1.5, z: at.z })) A.fx('slam', near(at, 50));
     say(d.g === 'outer' ? 'The outer gate is down!' : 'The town gate is down! They\'re in the town!', 4);
   }
-  else if (k === 'mend') { W.mendGates(); gate.state = 'shut'; gate.k = 0; inner.open = false; inner.k = 0; say('The gates are mended.', 3); }
+  else if (k === 'mend' && d) {
+    W.mendGates(d.g);
+    if (d.g === 'outer') { gate.state = 'shut'; gate.k = 0; } else { inner.open = false; inner.k = 0; }
+    say(d.g === 'outer' ? 'The outer gate is back up.' : 'The town gate is back up.', 3);
+  }
+  else if (k === 'eerie' && d) {
+    if (d.s === 'come') say('Her song is coming up the road. She\'s come for the town.', 5);
+    else { const dd = Math.hypot(me.x - d.x, me.z - d.z); A.screech(Math.max(0.3, 1 - dd / 40)); if (dd < 25) kick(0.05, 1.5); }
+  }
+  else if (k === 'ghp' && d) { raid.hp = d.hp; raid.rebuild = d.rb; }
+  else if (k === 'repair' && d && net.isHost()) repairGate(d.g, !!d.own);
   else if (k === 'stock' && d) shopStock = d.n;
   else if (k === 'steal' && d) {
     const v = shView[d.i]; if (!v) return;
@@ -260,6 +272,25 @@ function applyHit(i, dmg, heavy, by, px, pz, how) {
   shamblerCall({ k: 'flinch', d: { i, dead: S.mode === 'dead', down: S.mode === 'down', heavy: !!heavy } });
 }
 
+// ---------- guard: blocking stops a swipe outright, but each one wears your guard down; at empty it breaks
+// (the pipe knocked aside, a moment wide open), and it comes back while you're not blocking ----------
+const GUARD = { perBlock: 34, refill: 30, restAfter: 0.8, broken: 1.3, raiseAt: 35 }   // (raised again with enough for at least one block);
+function guardBreak() {
+  me.guard = 0; me.block = false; me.guardT = GUARD.broken; me.atk = null;
+  snd('block-hit', 'block', 1.3); A.fx('hit', 1); kick(0.12, 2.2); hitStop = Math.max(hitStop, 0.12);
+  say('Your guard breaks!', 1.5);
+}
+function guardStep(dt) {
+  me.guardT = Math.max(0, (me.guardT || 0) - dt); me.guardRest = Math.max(0, (me.guardRest || 0) - dt);
+  // still holding the button: it comes back up once you can
+  if (me.blockHeld && !me.block && me.alive && !me.held && !me.clutch && !me.atk && me.guardT <= 0 && me.guard >= GUARD.raiseAt) me.block = true;
+  if (!me.block && me.guardRest <= 0) me.guard = Math.min(100, me.guard + GUARD.refill * dt);
+  const show = me.alive && (me.block || me.guard < 100);
+  $('guard').style.opacity = show ? '1' : '0';
+  $('guard').style.setProperty('--g', (me.guard / 100).toFixed(3));
+  $('guard').classList.toggle('low', me.guard < GUARD.raiseAt || me.guardT > 0);
+}
+
 // being held by a grabber: you can't move or swing; mash Space, or a friend hits it
 function letGo(msg) {
   if (!me.clutch) return;
@@ -293,7 +324,7 @@ function eaten() {
 }
 function respawn() {
   generation++; localStorage.setItem('ly.gen', generation);
-  Object.assign(me, { x: W.spots.spawn.x, z: W.spots.spawn.z, y: W.floorAt(W.spots.spawn.x, W.spots.spawn.z, -3), yaw: 0, pitch: 0, health: 100, hunger: 100, sanity: 100, supplies: 0, food: 0, stones: 3, alive: true, held: null, cause: null, atk: null, block: false, dodge: null, clutch: null, loot: null });
+  Object.assign(me, { x: W.spots.spawn.x, z: W.spots.spawn.z, y: W.floorAt(W.spots.spawn.x, W.spots.spawn.z, -3), yaw: 0, pitch: 0, health: 100, hunger: 100, sanity: 100, supplies: 0, food: 0, stones: 3, alive: true, held: null, cause: null, atk: null, block: false, guard: 100, guardT: 0, dodge: null, clutch: null, loot: null, raidBorn: raid.on });
   setWeapon('pipe');   // a new generation starts with a pipe
   $('dead').classList.remove('on');
   say(`${me.name} ${roman(generation)} wakes in the shelter.`);
@@ -315,6 +346,7 @@ addEventListener('keydown', (e) => {
   if (k === 'f') use();
   if (k === 'g') throwStone();
   if (k === ' ') { e.preventDefault(); dodge(); }   // (jumps)
+  if (k === 'r') startRepair();
 });
 addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
 addEventListener('blur', () => keys.clear());
@@ -326,12 +358,17 @@ canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 canvas.addEventListener('mousedown', (e) => {
   if (document.pointerLockElement !== canvas) { canvas.requestPointerLock?.(); return; }
   if (!me.alive || me.held) return;
-  if (e.button === 2) { me.block = true; return; }
+  if (e.button === 2) {
+    me.blockHeld = true;
+    if (me.guardT > 0 || me.guard < GUARD.raiseAt) { say('Your arms won\'t come up yet.', 0.8); return; }
+    me.block = true; return;
+  }
+  if (me.guardT > 0) return;   // reeling from a broken guard
   if (e.button === 0 && me.atk && me.atk.phase === 'swing' && !me.block && !me.clutch) { me.atk.queued = true; return; }   // remembered: fires as soon as it can
   if (e.button === 0 && !me.atk && !me.block && !me.clutch) me.atk = { phase: 'charge', t: 0, chain: performance.now() / 1000 - lastSwingEnd < CHAIN_GAP };
 });
 addEventListener('mouseup', (e) => {
-  if (e.button === 2) me.block = false;
+  if (e.button === 2) { me.block = false; me.blockHeld = false; }
   if (e.button === 0 && me.atk && me.atk.phase === 'charge') release();
 });
 
@@ -456,6 +493,8 @@ function gateStep(dt, rawDt, moving) {
   inner.t += rawDt;
   inner.k += ((inner.open ? 1 : 0) - inner.k) * Math.min(1, rawDt * (inner.open ? 4 : 6));
   W.setInner(inner.k);
+  // in a raid, someone below pulls it shut a few seconds after it's opened (once nobody's on the top steps)
+  if (net.isHost() && raid.on && hatch.open && (hatch.openT += rawDt) > 3 && !someoneUnder(inHatchway) && !shView.some((v) => v.mode !== 'dead' && v.mode !== 'gone' && inHatchway(v.x, v.z))) { net.event('hatch', { open: false }); setHatch(false); say('Someone below hauls the hatch shut.', 1.5); }
   hatch.k += ((hatch.open ? 1 : 0) - hatch.k) * Math.min(1, rawDt * (hatch.open ? 3 : 5));
   W.setHatch(hatch.k);
   if (raid.bells > 0 && (raid.bellT -= rawDt) <= 0) { raid.bells--; raid.bellT = 6; if (!A.play('alarm-bell', 1)) A.fx('slam', 1); }
@@ -466,7 +505,7 @@ const hatch = { open: false, k: 0 };
 const inHatchway = (x, z) => x > 11.4 && x < 13.6 && z > 1.6 && z < 4.3;   // where it'd come down on you
 function setHatch(open) {
   if (hatch.open === open) return;
-  hatch.open = open;
+  hatch.open = open; hatch.openT = 0;
   if (!A.play('trapdoor', 1, { x: W.hatch.inside.x, y: 0.5, z: W.hatch.inside.z })) A.fx('slam', near(W.hatch.inside, 20) * 0.6);
 }
 function useHatch() {
@@ -474,6 +513,7 @@ function useHatch() {
   const below = me.y < -1 && Math.hypot(me.x - W.hatch.below.x, me.z - W.hatch.below.z) < 1.3;
   if (!top && !below) return false;
   if (me.clutch || me.atk) return true;
+  if (below && !hatch.open && raid.on && me.raidBorn) { say('You can\'t bring yourself to open it. Not while the bell\'s still ringing.', 3); return true; }
   if (hatch.open && someoneUnder(inHatchway)) { say('Someone\'s in the way.', 1.2); return true; }
   net.event('hatch', { open: !hatch.open }); setHatch(!hatch.open);
   say(hatch.open ? 'You heave the hatch open.' : 'You pull the hatch shut.', 1.2);
@@ -482,8 +522,8 @@ function useHatch() {
 
 // ---------- raids: the shamblers come for the town. They beat the gates down, then rob the food store and the
 // shop; the only safe place is the shelter with its hatch shut. Started from the Esc menu for now (a test). ----------
-const RAID = { len: 300, outer: 120, inner: 80, steals: 3, stealEvery: 2.5, back: 8, respawn: 60, forceAfter: 60 };
-const raid = { on: false, t: 0, hp: { outer: 0, inner: 0 }, told: {}, bells: 0, bellT: 0, endT: 0 };
+const RAID = { eerieAt: 100, smash: 1.8, len: 300, outer: 120, inner: 80, steals: 3, stealEvery: 2.5, back: 8, respawn: 60, forceAfter: 60 };
+const raid = { eerie: null, smashT: 0, on: false, t: 0, hp: { outer: 120, inner: 80 }, rebuild: { outer: 0, inner: 0 }, told: {}, bells: 0, bellT: 0, endT: 0 };
 let shopStock = 20;
 const GOALS = { outer: { x: 0, z: -W.PASSAGE - 0.75 }, inner: { x: 0, z: -0.85 }, food: { x: 0, z: 9.1 }, shop: { x: -11, z: 5.6 }, out: { x: roadX(-45), z: -45 } };
 const GATES_AT = { outer: { x: 0, z: -W.PASSAGE - 0.75, gz: -W.PASSAGE }, inner: { x: 0, z: -0.85, gz: -0.1 } };
@@ -522,7 +562,7 @@ function toggleRaid() {
   if (!net.isHost()) { net.event('raidreq', {}); say('Asking the host...', 1.5); return; }
   if (!enabled.shambler) { say('Shamblers are off. Tick them in this menu first.', 3); return; }
   if (!raid.on) {
-    raid.t = 0; raid.hp = { outer: RAID.outer, inner: RAID.inner };
+    raid.t = 0;
     SHS.forEach((S, i) => {
       if (S.mode === 'dead') { const p = raidSpawn(); revive(S, i, p.x, p.z); }
       S.raid = 'go'; S.side = i % 2 ? 'food' : 'shop'; S.stolen = 0;
@@ -533,6 +573,7 @@ function toggleRaid() {
 function raidNews(on) {
   raid.on = on; raid.endT = 0;
   $('raid').textContent = on ? 'End the raid' : 'Start a test raid';
+  if (!on) me.raidBorn = false;
   if (on) { raid.told = {}; raid.bells = 3; raid.bellT = 0; say('RAID! They\'re coming for the gates. Get to the shelter and shut the hatch.', 7); }
   else say('The raid is over. They\'re drifting back out.', 4);
 }
@@ -568,21 +609,96 @@ function raidStep(dt) {
       if (S.stolen >= RAID.steals) S.raid = 'leave';
     }
   });
-  // after the raid: once they've all gone (or a minute on), the gates are mended
-  if (!raid.on && (W.broken.outer || W.broken.inner)) {
+  // after the raid: any still hanging about in town after a minute just drop (they come back later, outside)
+  if (!raid.on && SHS.some((S) => S.raid)) {
     raid.endT += dt;
     const left = SHS.filter((S) => S.raid && S.mode !== 'dead');
     if (raid.endT > RAID.forceAfter) left.forEach((S) => { if (S.z > -W.PASSAGE - 1) { S.mode = 'dead'; S.raid = null; S.deadT = 0; } else S.raid = null; });
-    if (!SHS.some((S) => S.raid && S.mode !== 'dead' && S.z > -W.PASSAGE - 2)) shamblerCall({ k: 'mend', d: {} });
   }
+}
+// the eerie: late in a raid the Lullaby comes for the town. She smashes whatever gate still stands and hunts the
+// yard, so a raid can be stalled but never held off. The shelter (hatch shut or not: she won't go down) is safe.
+// Returns true when it has moved her itself this step (standing at a gate, smashing it).
+function eerieStep(dt, players, noises, wopts) {
+  if (raid.on && !raid.eerie && raid.t >= RAID.eerieAt) { raid.eerie = 'coming'; shamblerCall({ k: 'eerie', d: { s: 'come' } }); }
+  if (!raid.on && raid.eerie && raid.eerie !== 'leave') raid.eerie = 'leave';
+  if (!raid.eerie) return false;
+  if (raid.eerie === 'leave' && L.z < -20) { raid.eerie = null; return false; }
+  const busy = L.mode === 'lock' || L.mode === 'grab';
+  const shut = W.gateShut() ? 'outer' : W.innerShut() ? 'inner' : null;
+  if (raid.eerie !== 'leave' && shut && !busy) {
+    const G = GATES_AT[shut];
+    if (Math.hypot(L.x - G.x, L.z - G.z) < 1.8) {          // at the gate: she stands, screams, and it gives
+      L.speed = 0; L.face = 0; L.mode = 'drift';
+      if ((raid.smashT += dt) >= RAID.smash) {
+        raid.smashT = 0; raid.hp[shut] = 0;
+        shamblerCall({ k: 'eerie', d: { s: 'smash', x: +L.x.toFixed(2), z: +L.z.toFixed(2) } }); shamblerCall({ k: 'gbreak', d: { g: shut } });
+        shamblerCall({ k: 'ghp', d: { hp: raid.hp, rb: raid.rebuild } });
+      }
+      monsterView = { x: L.x, z: L.z, face: L.face, mode: 'listen', victim: null, speed: 0, on: 1 };
+      return true;
+    }
+    raid.smashT = 0;
+    if (L.mode !== 'hunt' || !L.target || Math.hypot(L.target.x - G.x, L.target.z - G.z) > 0.5) { L.mode = 'hunt'; L.t = 0; L.target = { x: G.x, z: G.z }; }
+  } else if (!busy && raid.eerie === 'leave' && L.z > -18 && L.mode !== 'hunt') { L.mode = 'hunt'; L.t = 0; L.target = { x: roadX(-40), z: -40 }; }
+  else if (!busy && raid.eerie !== 'leave' && L.z > -W.PASSAGE && L.mode === 'drift') {   // in town: she prowls the yard
+    if (!L.wander || L.wander.z < 1) L.wander = { x: -13 + Math.random() * 20, z: 2 + Math.random() * 17 };
+  }
+  // down in the shelter (or on its stairs) you're out of her reach; once the raid's over, so is the whole town
+  const hidden = (p) => (p.y || 0) < -0.4 || W.onStairs(p.x, p.z) || raid.eerie === 'leave' && W.isSafe(p.x, p.z);
+  const ids = new Set(players.filter(hidden).map((p) => p.id));
+  const pl = players.map((p) => ids.has(p.id) ? { ...p, alive: false } : p), ns = noises.filter((n) => !ids.has(n.by));
+  const o = { ...wopts, isSafe: () => false, bounds: RAID_B };
+  for (const e of stepLullaby(L, dt, pl, ns, o)) monsterCall(e);
+  return true;
 }
 function bashGate(g, S) {
   if (!(g === 'outer' ? W.gateShut() : W.innerShut())) return;   // someone opened it: nothing to hit
   raid.hp[g] -= 1;
   const at = g === 'outer' ? gateOutside() : { x: 0, z: -0.3 };
   shamblerCall({ k: 'bash', d: { g, x: +S.x.toFixed(2), z: +S.z.toFixed(2) } });
+  shamblerCall({ k: 'ghp', d: { hp: raid.hp, rb: raid.rebuild } });
   makeNoise(at.x, at.z, 20, 'gate');
   if (raid.hp[g] <= 0) shamblerCall({ k: 'gbreak', d: { g } });
+}
+
+// ---------- mending the gates: hold R by a gate. Each supply (yours, else the town's) shores up a standing gate,
+// even while they're beating on the other side; a smashed one takes several to rebuild. Hammering is noisy. ----------
+const REPAIR = { per: 15, rebuild: 4, rebuiltHp: 30, hold: 1.0, noise: 12, max: { outer: 120, inner: 80 } };
+const GATE_Z = { outer: -W.PASSAGE, inner: -0.1 };
+const nearGate = () => ['outer', 'inner'].find((g) => Math.abs(me.x) < 1.6 && Math.abs(me.z - GATE_Z[g]) < 1.7 && me.y > -0.5);
+function repairGate(g, own) {     // the host
+  if (!own) { if (shopStock <= 0) return; shopStock--; shamblerCall({ k: 'stock', d: { n: shopStock } }); }
+  if (W.broken[g]) {
+    raid.rebuild[g]++;
+    if (raid.rebuild[g] >= REPAIR.rebuild) { raid.rebuild[g] = 0; raid.hp[g] = REPAIR.rebuiltHp; shamblerCall({ k: 'mend', d: { g } }); }
+  } else raid.hp[g] = Math.min(REPAIR.max[g], raid.hp[g] + REPAIR.per);
+  shamblerCall({ k: 'ghp', d: { hp: raid.hp, rb: raid.rebuild } });
+}
+const gateNote = (g) => W.broken[g] ? `rebuilding: ${raid.rebuild[g]} of ${REPAIR.rebuild} supplies` : `${Math.max(0, raid.hp[g]) | 0} / ${REPAIR.max[g]}`;
+function startRepair() {
+  const g = nearGate(); if (!g || !me.alive || me.held || me.clutch || me.atk) return;
+  if (!W.broken[g] && raid.hp[g] >= REPAIR.max[g]) { say(`The ${g === 'outer' ? 'outer' : 'town'} gate is sound (${gateNote(g)}).`, 1.5); return; }
+  if (me.supplies <= 0 && shopStock <= 0) { say('Nothing to mend it with: no supplies, yours or the town\'s.', 2); return; }
+  me.repair = { g, t: 0 };
+  say(`Mending the ${g === 'outer' ? 'outer' : 'town'} gate (${gateNote(g)})...`, 1.5);
+}
+function repairStep(dt, moving) {
+  const R = me.repair; if (!R) return;
+  const stop = (msg) => { me.repair = null; $('loot').style.opacity = '0'; if (msg) say(msg, 1.5); };
+  if (!keys.has('r')) return stop();
+  if (moving || me.atk || me.clutch || me.held || !me.alive || me.hurtT > 0.2) return stop('Interrupted.');
+  R.t += dt;
+  $('loot').style.opacity = '1'; $('loot').style.setProperty('--p', Math.min(1, R.t / REPAIR.hold));
+  if (R.t < REPAIR.hold) return;
+  R.t = 0;
+  const own = me.supplies > 0;
+  if (!own && shopStock <= 0) return stop('Out of supplies.');
+  if (own) me.supplies--;
+  snd('block-hit', 'block', 0.7); makeNoise(me.x, me.z, REPAIR.noise);   // hammering: they'll hear it
+  if (net.isHost()) repairGate(R.g, own); else net.event('repair', { g: R.g, own });
+  setTimeout(() => say(`${own ? 'One of your supplies' : 'One of the town\'s supplies'} into the ${R.g === 'outer' ? 'outer' : 'town'} gate (${gateNote(R.g)}).`, 1.5), 150);
+  if (!W.broken[R.g] && raid.hp[R.g] + REPAIR.per >= REPAIR.max[R.g]) stop();
 }
 
 // ---------- melee: tap for a quick swing, hold for a heavy one ----------
@@ -801,7 +917,11 @@ function updateWeapon(dt, t) {
   }
   weapon.visible = me.alive && !me.held;
   let g = me.atk ? { ...W0 } : readyPose();
-  if (me.block) {
+  if (me.guardT > 0) {                                           // guard broken: knocked aside, low and out to the right
+    const k = me.guardT / GUARD.broken;
+    g = { x: 0.42 + 0.1 * k, y: -0.42 - 0.08 * k, z: -0.5, rx: -0.6 * k, ry: 0, rz: -0.9 * k + Math.sin(k * 30) * 0.05 * k };
+  }
+  else if (me.block) {
     g = { x: 0.27, y: -0.13, z: -0.54, rx: 0.12, ry: 0, rz: 1.42 };
     const j = (me.blockHitT || 0) / 0.3;                        // a blow on the pipe: driven back at you, shuddering
     if (j > 0) { g.z += 0.12 * j; g.y -= 0.06 * j; g.rz += Math.sin(j * 40) * 0.08 * j; g.x += Math.sin(j * 33) * 0.015 * j; }
@@ -912,6 +1032,7 @@ const clock = new THREE.Clock();
 const target = new THREE.Vector3(), faceW = new THREE.Vector3();
 const ringMat = new THREE.MeshBasicMaterial({ color: 0xffd27a, transparent: true, opacity: 0.6, side: THREE.DoubleSide, depthWrite: false });
 const ringMeshes = [];
+let seeThings = false;   // at the very bottom of your sanity, your friends look like them
 let monsterView = { x: L.x, z: L.z, face: 0, mode: 'drift', victim: null };
 
 function frame() {
@@ -936,7 +1057,7 @@ function frame() {
     }
   }
   // dodging: 3 m in a quarter of a second
-  me.dodgeCd -= dt; jumpStep(dt);
+  me.dodgeCd -= dt; jumpStep(dt); guardStep(dt); repairStep(dt, moving);
   if (me.dodge) {
     me.dodge.t += dt;
     if (me.dodge.t < 0.25 && me.alive && !me.held) [me.x, me.z] = W.collide(me.x + me.dodge.dx * 12 * dt, me.z + me.dodge.dz * 12 * dt, 0.35, me.y);
@@ -1018,8 +1139,8 @@ function frame() {
     for (const r of net.remotes.values()) { const d = net.sample(r); if (d) players.push({ id: r.id, x: d.x, y: d.y || 0, z: d.z, moving: !!d.mv, crouch: !!d.cr, lit: false, alive: d.alive !== false }); }
     const wopts = { isSafe: W.isSafe, canSee: W.canSee, collide: W.collide, path: W.path, bounds: W.bounds };
     if (enabled.lullaby) {
-      for (const e of stepLullaby(L, dt, players, noises, wopts)) monsterCall(e);
-      monsterView = { x: L.x, z: L.z, face: L.face, mode: L.mode, victim: L.victim, speed: L.speed, tx: L.target?.x, tz: L.target?.z, on: 1 };
+      if (!eerieStep(dt, players, noises, wopts)) for (const e of stepLullaby(L, dt, players, noises, wopts)) monsterCall(e);
+      if (!(raid.eerie && raid.smashT > 0)) monsterView = { x: L.x, z: L.z, face: L.face, mode: L.mode, victim: L.victim, speed: L.speed, tx: L.target?.x, tz: L.target?.z, on: 1 };
     } else monsterView = { x: 0, z: -500, face: 0, mode: 'drift', on: 0 };
     if (enabled.shambler) PACKS.forEach(({ P }, pi) => { const mem = SHS.filter((S) => S.pack === pi); if (!mem.some((S) => S.raid)) stepPack(P, mem, dt, Math.random, W.bounds, roadX); });
     if (enabled.shambler) {
@@ -1140,10 +1261,21 @@ function frame() {
   }
 
   // ---- other players ----
+  seeThings = me.alive && (seeThings ? me.sanity <= 10 : me.sanity <= 2);
   for (const r of net.remotes.values()) {
     const d = net.sample(r); if (!d) continue;
     const m = remoteMesh(r);
-    m.position.set(d.x, d.y || 0, d.z); m.rotation.y = d.yaw; m.visible = d.alive !== false;
+    m.position.set(d.x, d.y || 0, d.z); m.rotation.y = d.yaw; m.visible = d.alive !== false && !seeThings;
+    // out of your mind: your friends look like them (only to you), shambling and moaning
+    if (seeThings && !m.userData.fake) m.userData.fake = createShamblerModel(scene, 40 + remoteMeshes.size);
+    const fk = m.userData.fake;
+    if (fk) {
+      fk.group.visible = seeThings && d.alive !== false;
+      if (fk.group.visible) {
+        fk.update(dt, t, { x: d.x, y: d.y || 0, z: d.z, face: d.yaw + Math.PI, mode: 'idle', speed: d.mv ? 1.4 : 0, t: 0, hitT: 0, hp: 55 });
+        if ((m.userData.moanT = (m.userData.moanT ?? 3) - dt) <= 0) { m.userData.moanT = 4 + Math.random() * 6; snd('sh-moan', 'groan', 0.8, d); }
+      }
+    }
     if (m.userData.tagName !== r.name) { m.remove(m.userData.tag); m.userData.tag = nameTag(r.name); m.userData.tag.position.y = 2.3; m.add(m.userData.tag); m.userData.tagName = r.name; }
   }
   net.sendState({ x: +me.x.toFixed(2), y: +(me.y + (me.jh || 0)).toFixed(2), z: +me.z.toFixed(2), yaw: +me.yaw.toFixed(3), mv: moving ? 1 : 0, cr: me.crouch ? 1 : 0, alive: me.alive && me.held !== 'eaten' });
@@ -1191,7 +1323,7 @@ function frame() {
   let nearSh = null, nsd = Infinity;
   shView.forEach((v) => { const d = Math.hypot(v.x - me.x, v.z - me.z); if (v.mode !== 'gone' && v.mode !== 'dead' && d < nsd) { nsd = d; nearSh = v; } });
   if (debug) $('debug').textContent = (enabled.shambler && nearSh ? `Shambler: ${nearSh.mode}  ${nsd.toFixed(1)} m  hp ${nearSh.hp | 0}\n` : '') + (monsterView.on === 0 ? 'Lullaby: off' : `Lullaby: ${monsterView.mode}  ${md.toFixed(1)} m  ${W.canSee(monsterView.x, monsterView.z, me.x, me.z, me.crouch ? RULES.headCrouch : RULES.headStand, RULES.eye) ? 'in sight' : 'hidden'}`) + `  ${net.isHost() ? '(you run them)' : ''}\nblock ${W.blockAt(me.z)}  ${me.crouch ? 'crouching' : ''}  ${net.online ? 'online, ' + (net.remotes.size + 1) + ' here' : 'offline'}`;
-  if (stats) $('stats').textContent = `${me.name}${generation > 1 ? ' ' + roman(generation) : ''}\nhealth ${me.health | 0}  hunger ${me.hunger | 0}  sanity ${me.sanity | 0}\nfood ${me.food}  supplies ${me.supplies}  (cap ${me.cap})  stones ${me.stones}\ntown food store ${townFood | 0}  town supplies ${shopStock}${raid.on ? '\nRAID' + (net.isHost() ? ` ${Math.max(0, RAID.len - raid.t) | 0}s left  outer gate ${Math.max(0, raid.hp.outer)}  town gate ${Math.max(0, raid.hp.inner)}` : '') : ''}`;
+  if (stats) $('stats').textContent = `${me.name}${generation > 1 ? ' ' + roman(generation) : ''}\nhealth ${me.health | 0}  hunger ${me.hunger | 0}  sanity ${me.sanity | 0}\nfood ${me.food}  supplies ${me.supplies}  (cap ${me.cap})  stones ${me.stones}\ntown food store ${townFood | 0}  town supplies ${shopStock}\nouter gate ${gateNote('outer')}  town gate ${gateNote('inner')}${raid.on ? '\nRAID' + (net.isHost() ? ` ${Math.max(0, RAID.len - raid.t) | 0}s left` : '') : ''}`;
   // the air: lighter inside the walls, thickest on the bare outskirts, then the ordinary fog of the wild
   {
     const z = me.z, town = Math.max(0, Math.min(1, (z - 0.5) / 3));
@@ -1209,4 +1341,4 @@ function frame() {
 frame();
 
 // for automated tests only: ?debug exposes the state
-if (new URLSearchParams(location.search).has('debug')) window.__ly = { me, L, M, W, SHS, shView, enabled, caches, wpn, raid, hatch, toggleRaid, useHatch, gate, inner, get food() { return townFood; }, get stock() { return shopStock; } };
+if (new URLSearchParams(location.search).has('debug')) window.__ly = { me, L, M, W, SHS, shView, enabled, caches, wpn, raid, hatch, toggleRaid, useHatch, gate, inner, get food() { return townFood; }, get stock() { return shopStock; }, net };

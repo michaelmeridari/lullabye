@@ -163,13 +163,13 @@ export function buildWorld(scene) {
     }
     if (which === 'outer') setGate(1); else setInner(1);
   };
-  const mendGates = () => {
-    for (const which of ['outer', 'inner']) {
+  const mendGates = (only) => {          // rebuilt (one gate, or both): back in place, shut
+    for (const which of only ? [only] : ['outer', 'inner']) {
       if (!broken[which]) continue;
       broken[which] = false; for (const m of wreck[which]) scene.remove(m); wreck[which] = [];
       (which === 'outer' ? slideGate : slideInner).show(true);
+      if (which === 'outer') { gateUp = true; setGate(0); } else { innerShut = false; setInner(0); }
     }
-    setGate(0); setInner(0);
   };
   box(-17, 0, 11, 1, 4, 22, 0x7a7a74); box(17, 0, 11, 1, 4, 22, 0x7a7a74); box(0, 0, 22, 35, 4, 1, 0x7a7a74);
   box(0, 0, 11, 3, 2.2, 3, 0x8c7a5a, true, 'Food store');
