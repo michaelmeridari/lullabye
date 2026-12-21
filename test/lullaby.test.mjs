@@ -53,8 +53,8 @@ test('within reach while hunting it grabs, and eats after the lift', () => {
 test('a friend making noise during the lift makes it drop you', () => {
   const L = createLullaby(0, -30);
   L.mode = 'hunt'; L.target = { x: 0, z: -31 };
-  const p = { id: 'a', x: 0, z: -31, moving: false, alive: true };
-  const ev = run(L, 3, [p], (t) => (t > 1 && t < 1.06 ? [{ x: 8, z: -30, r: NOISE.land, by: 'b' }] : []));
+  const p = { id: 'a', x: 0, z: -31, moving: false, alive: true }, friend = { id: 'b', x: 8, z: -30, moving: false, crouch: true, alive: true };
+  const ev = run(L, 3, [p, friend], (t) => (t > 1 && t < 1.06 ? [{ x: 8, z: -30, r: NOISE.land, by: 'b' }] : []));
   assert.deepEqual(ev.map((e) => e.k).slice(0, 2), ['grab', 'drop']);
 });
 
