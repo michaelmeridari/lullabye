@@ -386,7 +386,18 @@ function gateStep(dt, rawDt, moving) {
     if (!blocked) { net.event('gate', { s: 'closing' }); setGateState('closing'); }
   }
   W.setGate(gate.k);
+  // the inner door: open only while the outer gate is shut and there's nothing alive in the passage
+  const inside = shView.some((v) => v.mode !== 'dead' && v.mode !== 'gone' && W.inPassage(v.x, v.z));
+  const wantOpen = gate.state === 'shut' && !inside;
+  if (wantOpen !== inner.open) {
+    inner.open = wantOpen;
+    if (!wantOpen && inside && W.inPassage(me.x, me.z)) say('The inner door won\'t open with them in here.', 2.5);
+    snd('gate-slam', 'slam', wantOpen ? 0.25 : 0.5, { x: 0, z: -0.3 });
+  }
+  inner.k += ((inner.open ? 1 : 0) - inner.k) * Math.min(1, rawDt * (inner.open ? 3 : 8));
+  W.setInner(inner.k);
 }
+const inner = { open: true, k: 1 };
 
 // ---------- melee: tap for a quick swing, hold for a heavy one ----------
 const ATK = { light: { dmg: 25, hitAt: 0.09, len: 0.44, noise: 6 }, heavy: { dmg: 50, hitAt: 0.15, len: 0.55, noise: 9 }, heavyHold: 0.35, reach: 2.4, arc: 0.85, overhead: 35 };
@@ -787,7 +798,7 @@ function frame() {
     for (const r of net.remotes.values()) { const d = net.sample(r); if (d) players.push({ id: r.id, x: d.x, z: d.z, moving: !!d.mv, crouch: !!d.cr, lit: false, alive: d.alive !== false }); }
     const wopts = { isSafe: W.isSafe, canSee: W.canSee, collide: W.collide, path: W.path, bounds: W.bounds };
     if (enabled.lullaby) {
-      for (const e of stepLullaby(L, dt, players, noises, wopts)) monsterCall(e);
+      for (const e of stepLullaby(L, dt, players, noises, { ...wopts, isSafe: W.isSafeLullaby })) monsterCall(e);
       monsterView = { x: L.x, z: L.z, face: L.face, mode: L.mode, victim: L.victim, speed: L.speed, tx: L.target?.x, tz: L.target?.z, on: 1 };
     } else monsterView = { x: 0, z: -500, face: 0, mode: 'drift', on: 0 };
     if (enabled.shambler) PACKS.forEach(({ P }, pi) => stepPack(P, SHS.filter((S) => S.pack === pi), dt, Math.random, W.bounds, roadX));

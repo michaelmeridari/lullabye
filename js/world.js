@@ -79,6 +79,20 @@ export function buildWorld(scene) {
   const gateBox = { x0: -2.0, x1: 2.0, z0: -PASSAGE - 0.15, z1: -PASSAGE + 0.15, h: 3.65 };
   boxes.push(gateBox);
   let gateUp = false;
+  // the inner door, into town: it only opens while the outer gate is shut and nothing's in the passage
+  const innerMesh = new THREE.Group(); scene.add(innerMesh); innerMesh.position.set(0, 0, -0.1);
+  { const wood = grey(0x56483a), iron = grey(0x2e2e2c);
+    const d = new THREE.Mesh(new THREE.BoxGeometry(4.0, 3.6, 0.2), wood); d.position.y = 1.8; innerMesh.add(d);
+    for (const y of [0.5, 1.8, 3.1]) { const b = new THREE.Mesh(new THREE.BoxGeometry(4.04, 0.1, 0.24), iron); b.position.y = y; innerMesh.add(b); } }
+  const innerBox = { x0: -2.0, x1: 2.0, z0: -0.25, z1: 0.05, h: 3.6 };
+  let innerShut = false;
+  const setInner = (k) => {               // k: 0 shut .. 1 open (slides up)
+    innerMesh.position.y = k * 3.3;
+    const shut = k < 0.65;
+    if (shut && !innerShut) boxes.push(innerBox);
+    if (!shut && innerShut) boxes.splice(boxes.indexOf(innerBox), 1);
+    innerShut = shut;
+  };
   // k: 0 shut .. 1 fully up. It stops people (and sight) until it's well up.
   const setGate = (k) => {
     gateMesh.position.y = k * 3.1;
@@ -124,7 +138,10 @@ export function buildWorld(scene) {
     spawn: { x: 15, z: 3 }, shelter: { x: 15, z: 3 }, food: { x: 0, z: 11 }, shop: { x: -11, z: 8 },
     plaque: { x: 11, z: 17 }, gate: { x: 0, z: -PASSAGE }, outpost: OUTPOST,
   };
-  const isSafe = (x, z) => z > 0.5 || (Math.abs(x) < 2.0 && z > -PASSAGE + 0.15) || Math.hypot(x - OUTPOST.x, z - OUTPOST.z) < OUTPOST.r;
+  const inPassage = (x, z) => Math.abs(x) < 2.0 && z > -PASSAGE - 0.15 && z <= 0.5;
+  const isSafe = (x, z) => z > 0.5 || Math.hypot(x - OUTPOST.x, z - OUTPOST.z) < OUTPOST.r;
+  // the Lullaby won't go under a gatehouse: for her, the passage counts as town
+  const isSafeLullaby = (x, z) => isSafe(x, z) || inPassage(x, z);
   const collide = (x, z, r) => {
     for (const b of boxes) {
       const cx = Math.max(b.x0, Math.min(b.x1, x)), cz = Math.max(b.z0, Math.min(b.z1, z));
@@ -214,5 +231,5 @@ export function buildWorld(scene) {
     return true;
   };
   const blockAt = (z) => (z > 0 ? 0 : Math.min(BLOCKS, Math.ceil(-z / BLOCK)));
-  return { isSafe, collide, canSee, path, boxes, spots, setGate, PASSAGE, blockAt, bounds: { x0: -30, x1: 30, z0: -BLOCKS * BLOCK, z1: -0.9 } };   // z1: right up to the wall
+  return { isSafe, isSafeLullaby, inPassage, collide, canSee, path, boxes, spots, setGate, setInner, PASSAGE, blockAt, bounds: { x0: -30, x1: 30, z0: -BLOCKS * BLOCK, z1: -0.9 } };   // z1: right up to the wall
 }
