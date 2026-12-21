@@ -46,6 +46,8 @@ export class Town extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
     this.latest = new Map();      // id -> latest state (not written to the attachment every time)
+    this.seen = new Map();        // id -> when they last sent their state (a playing game sends it several times a second)
+    this.lastHost = null; this.lastSweep = 0;
     ctx.blockConcurrencyWhile(async () => {
       this.food = (await ctx.storage.get('food')) ?? FOOD_START;
       this.plaque = (await ctx.storage.get('plaque')) ?? [];
@@ -63,9 +65,22 @@ export class Town extends DurableObject {
   live() { return this.ctx.getWebSockets().map((w) => [w, w.deserializeAttachment()]).filter(([, a]) => a && a.joined); }
   // the host: whoever has been here longest, among those actually playing (a hidden tab's game is paused by the
   // browser, so it can't run the monsters); if everyone is away, the longest-here anyway
+  // and only someone whose game is actually sending (a dropped connection or a frozen tab goes quiet)
   host() {
-    const l = this.live().sort((a, b) => a[1].at - b[1].at), here = l.filter(([, a]) => !a.away);
-    return (here[0] || l[0] || [])[1]?.id ?? null;
+    const now = Date.now(), l = this.live().sort((a, b) => a[1].at - b[1].at), here = l.filter(([, a]) => !a.away);
+    const active = here.filter(([, a]) => now - (this.seen.get(a.id) ?? a.at) < 5000);
+    return (active[0] || here[0] || l[0] || [])[1]?.id ?? null;
+  }
+  // after each state message: has the host changed (someone went quiet)? And now and then, drop connections that
+  // have said nothing for a minute (left over from a closed tab or a dropped network)
+  checkHost() {
+    const now = Date.now();
+    if (now - this.lastSweep > 10000) {
+      this.lastSweep = now;
+      for (const [w, a] of this.live()) if (now - (this.seen.get(a.id) ?? a.at) > 60000) this.gone(w);
+    }
+    const h = this.host();
+    if (h !== this.lastHost) { this.lastHost = h; this.broadcast({ t: 'host', id: h }); }
   }
   send(ws, msg) { try { ws.send(typeof msg === 'string' ? msg : JSON.stringify(msg)); } catch (e) { /* closing */ } }
   broadcast(msg, except) {
@@ -91,14 +106,14 @@ export class Town extends DurableObject {
       const players = this.live().filter(([w]) => w !== ws).map(([, a]) => ({ id: a.id, name: a.name, d: this.latest.get(a.id) || null }));
       this.send(ws, { t: 'welcome', id: me.id, now: Date.now(), host: this.host(), players, food: this.food, plaque: this.plaque });
       if (first) this.broadcast({ t: 'join', id: me.id, name: me.name }, ws);
-      this.broadcast({ t: 'host', id: this.host() });
+      this.lastHost = this.host(); this.broadcast({ t: 'host', id: this.lastHost });
       await this.armDrain();
       return;
     }
     if (!me.joined) return;
     switch (m.t) {
       case 's':
-        if (m.d && typeof m.d === 'object') { this.latest.set(me.id, m.d); this.broadcast({ t: 's', id: me.id, d: m.d }, ws); }
+        if (m.d && typeof m.d === 'object') { this.latest.set(me.id, m.d); this.seen.set(me.id, Date.now()); this.broadcast({ t: 's', id: me.id, d: m.d }, ws); this.checkHost(); }
         break;
       case 'm':        // monsters: only the host's word counts
         if (me.id === this.host() && m.d) this.broadcast({ t: 'm', d: m.d }, ws);
@@ -107,7 +122,7 @@ export class Town extends DurableObject {
         const before = this.host();
         me.away = !!m.away; ws.serializeAttachment(me);
         const after = this.host();
-        if (after !== before) this.broadcast({ t: 'host', id: after });
+        if (after !== before) { this.lastHost = after; this.broadcast({ t: 'host', id: after }); }
         break;
       }
       case 'ev':
@@ -141,7 +156,7 @@ export class Town extends DurableObject {
     this.latest.delete(me.id);
     me.joined = false; ws.serializeAttachment(me);
     this.broadcast({ t: 'bye', id: me.id });
-    this.broadcast({ t: 'host', id: this.host() });
+    this.lastHost = this.host(); this.broadcast({ t: 'host', id: this.lastHost });
   }
 
   // the food store drains while people play: one alarm a minute while anyone is here
