@@ -180,6 +180,7 @@ function onEvent(from, k, d) {
   }
   else if (k === 'cache' && d) { const c = caches[d.i]; if (c) { c.taken = true; c.m.visible = false; } }
   else if (k === 'gate' && d) setGateState(d.s);
+  else if (k === 'door' && d) setDoor(!!d.open);
   else if (k === 'cachep' && d) { const c = caches[d.i]; if (c && !c.taken) { c.prog = Math.max(c.prog, d.prog); c.got = Math.max(c.got, d.got); } }
   else if (k === 'hit' && d && net.isHost()) applyHit(d.i, d.dmg, d.heavy, from, d.px, d.pz, d.how);
   else if (k === 'flinch' && d) { const v = shView[d.i]; if (v) { if (d.down) A.fx('slam', near(v, 25) * 0.7); v.hitT = 0.25; v.hitHeavy = !!d.heavy; snd(d.dead ? 'sh-die' : 'sh-groan', d.dead ? 'die' : 'groan', 1, v); if (from !== net.id) blood(v.x, v.z, d.heavy); } }
@@ -348,56 +349,87 @@ function lootStep(dt, moving) {
   }
 }
 
-// ---------- the gatehouse: the outer gate opens on a hand crank. It's slow and loud, it stays up a few
-// seconds, then drops shut by itself (not on anyone standing under it). Nothing out there can open it.
-const GATE = { crankInside: 2.0, crankOutside: 3.5, stayOpen: 6, lift: 0.7, drop: 0.35, noise: 14, slamNoise: 16 };
+// ---------- the gatehouse: both ends worked by hand. The outer gate is wound up and down on a winch (either side;
+// slower from outside, and loud). It stays where you leave it. The town door swings shut by itself. They are never
+// both open: the gate won't wind up while the door's open, and the door won't open while the gate's up or anything
+// alive is in the passage.
+const GATE = { raiseInside: 2.0, raiseOutside: 3.5, lower: 1.0, lift: 0.7, drop: 0.35, noise: 14, slamNoise: 16, doorOpen: 4 };
 const gate = { state: 'shut', k: 0, t: 0 };
+const inner = { open: false, k: 0, t: 0 };
 const gateOutside = () => ({ x: W.spots.gate.x, z: W.spots.gate.z - 0.6 });
+const underGate = (x, z) => Math.abs(x) < 0.8 && Math.abs(z - W.spots.gate.z) < 0.6;
+const inDoorway = (x, z) => Math.abs(x) < 0.8 && Math.abs(z - W.door.z) < 0.6;
 function setGateState(s) {
   if (gate.state === s) return;
   gate.state = s; gate.t = 0;
   if (s === 'opening') snd('gate-winch', 'slam', 0.25, gateOutside());
   if (s === 'closing') { snd('gate-slam', 'slam', 1, gateOutside()); if (net.isHost()) { const o = gateOutside(); makeNoise(o.x, o.z, GATE.slamNoise, 'gate'); } }
 }
+function setDoor(open) {
+  if (inner.open === open) return;
+  inner.open = open; inner.t = 0;
+  snd('gate-slam', 'slam', open ? 0.2 : 0.4, { x: 0, z: -0.3 });
+}
+const passageOccupied = () => shView.some((v) => v.mode !== 'dead' && v.mode !== 'gone' && W.inPassage(v.x, v.z));
+// F at a winch or at the door: returns true if it did something
+function useGatehouse() {
+  const near = (p, r) => Math.hypot(me.x - p.x, me.z - p.z) < r;
+  const atWinch = near(W.winches.inside, 1.3) ? 'inside' : near(W.winches.outside, 1.4) ? 'outside' : null;
+  if (atWinch) {
+    if (me.clutch || me.atk) return true;
+    if (gate.state === 'shut') {
+      if (inner.open || inner.k > 0.05) { say('The town door is open. Shut it first: both can\'t be open at once.', 2.5); return true; }
+      me.crank = { t: 0, need: atWinch === 'outside' ? GATE.raiseOutside : GATE.raiseInside, noiseT: 0, dir: 'up' };
+      say(atWinch === 'outside' ? 'Hauling the gate up from outside...' : 'Winding the gate up...', 1.5);
+    } else if (gate.state === 'open') {
+      me.crank = { t: 0, need: GATE.lower, noiseT: 0, dir: 'down' };
+      say('Letting the gate down...', 1.2);
+    }
+    return true;
+  }
+  if (near(W.door, 1.6)) {
+    if (inner.open) return true;
+    if (gate.state !== 'shut') { say('The outer gate is up. The door won\'t open until it\'s down.', 2.5); return true; }
+    if (passageOccupied()) { say('The door won\'t open with them in here.', 2.5); return true; }
+    net.event('door', { open: true }); setDoor(true);
+    return true;
+  }
+  return false;
+}
 function gateStep(dt, rawDt, moving) {
-  // cranking (anyone)
+  // winding (anyone)
   const C = me.crank;
   if (C) {
     const stop = (msg) => { me.crank = null; $('loot').style.opacity = '0'; if (msg) say(msg, 1.2); };
-    if (gate.state !== 'shut') stop();
+    if ((C.dir === 'up' && gate.state !== 'shut') || (C.dir === 'down' && gate.state !== 'open')) stop();
     else if (!keys.has('f')) stop();
     else if (moving || me.atk || me.clutch || me.held || !me.alive || me.hurtT > 0.2) stop('Interrupted.');
+    else if (C.dir === 'down' && (underGate(me.x, me.z) || [...net.remotes.values()].some((r) => { const d = net.sample(r); return d && underGate(d.x, d.z); }))) { $('loot').style.setProperty('--p', 0); }
     else {
       C.t += dt; C.noiseT -= dt;
-      if (C.noiseT <= 0) { C.noiseT = 0.6; const o = gateOutside(); makeNoise(o.x, o.z, GATE.noise); if (!A.play('gate-winch', 0.5, { x: o.x, y: 2, z: o.z })) A.fx('block', 0.5); }
+      if (C.noiseT <= 0 && C.dir === 'up') { C.noiseT = 0.6; const o = gateOutside(); makeNoise(o.x, o.z, GATE.noise); if (!A.play('gate-winch', 0.5, { x: o.x, y: 2, z: o.z })) A.fx('block', 0.5); }
       $('loot').style.opacity = '1'; $('loot').style.setProperty('--p', Math.min(1, C.t / C.need));
-      if (C.t >= C.need) { stop(); net.event('gate', { s: 'opening' }); setGateState('opening'); }
+      if (C.t >= C.need) {
+        const s = C.dir === 'up' ? 'opening' : 'closing';
+        stop(); net.event('gate', { s }); setGateState(s);
+      }
     }
   }
-  // the gate itself
+  // the outer gate moves
   gate.t += rawDt;
   if (gate.state === 'opening') { gate.k = Math.min(1, gate.t / GATE.lift); if (gate.k >= 1) setGateState('open'); }
   else if (gate.state === 'closing') { gate.k = Math.max(0, 1 - gate.t / GATE.drop); if (gate.k <= 0) setGateState('shut'); }
-  else if (gate.state === 'open' && net.isHost() && gate.t >= GATE.stayOpen) {
-    // the host drops it, but never on someone standing in the gateway
-    const under = (x, z) => Math.abs(x) < 2.1 && Math.abs(z - W.spots.gate.z) < 0.7;
-    let blocked = under(me.x, me.z);
-    for (const r of net.remotes.values()) { const d = net.sample(r); if (d && under(d.x, d.z)) blocked = true; }
-    if (!blocked) { net.event('gate', { s: 'closing' }); setGateState('closing'); }
-  }
   W.setGate(gate.k);
-  // the inner door: open only while the outer gate is shut and there's nothing alive in the passage
-  const inside = shView.some((v) => v.mode !== 'dead' && v.mode !== 'gone' && W.inPassage(v.x, v.z));
-  const wantOpen = gate.state === 'shut' && !inside;
-  if (wantOpen !== inner.open) {
-    inner.open = wantOpen;
-    if (!wantOpen && inside && W.inPassage(me.x, me.z)) say('The inner door won\'t open with them in here.', 2.5);
-    snd('gate-slam', 'slam', wantOpen ? 0.25 : 0.5, { x: 0, z: -0.3 });
+  // the town door swings shut by itself (the host decides, never on anyone in the doorway)
+  inner.t += rawDt;
+  if (inner.open && net.isHost() && (inner.t >= GATE.doorOpen || gate.state !== 'shut')) {
+    let blocked = inDoorway(me.x, me.z);
+    for (const r of net.remotes.values()) { const d = net.sample(r); if (d && inDoorway(d.x, d.z)) blocked = true; }
+    if (!blocked) { net.event('door', { open: false }); setDoor(false); }
   }
-  inner.k += ((inner.open ? 1 : 0) - inner.k) * Math.min(1, rawDt * (inner.open ? 3 : 8));
+  inner.k += ((inner.open ? 1 : 0) - inner.k) * Math.min(1, rawDt * (inner.open ? 4 : 6));
   W.setInner(inner.k);
 }
-const inner = { open: true, k: 1 };
 
 // ---------- melee: tap for a quick swing, hold for a heavy one ----------
 const ATK = { light: { dmg: 25, hitAt: 0.09, len: 0.44, noise: 6 }, heavy: { dmg: 50, hitAt: 0.15, len: 0.55, noise: 9 }, heavyHold: 0.35, reach: 2.4, arc: 0.85, overhead: 35 };
@@ -499,13 +531,7 @@ const flying = [];
 function use() {
   if (!me.alive || me.held) return;
   const near = (p, r = 2.6) => Math.hypot(me.x - p.x, me.z - p.z) < r;
-  // the outer gate: crank it open (either side; slower from outside)
-  if (gate.state === 'shut' && Math.hypot(me.x - W.spots.gate.x, me.z - W.spots.gate.z) < 2.4) {
-    if (me.clutch || me.atk) return;
-    me.crank = { t: 0, need: me.z < W.spots.gate.z ? GATE.crankOutside : GATE.crankInside, noiseT: 0 };
-    say(me.z < W.spots.gate.z ? 'Hauling at the gate from outside...' : 'Cranking the gate...', 1.5);
-    return;
-  }
+  if (useGatehouse()) return;
   const c = caches.find((q) => !q.taken && near(q, 1.6));
   if (c) {
     if (me.food + me.supplies >= me.cap) { say('Your pack is full.'); return; }
