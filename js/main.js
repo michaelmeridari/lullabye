@@ -353,7 +353,7 @@ function lootStep(dt, moving) {
 // slower from outside, and loud). It stays where you leave it. The town door swings shut by itself. They are never
 // both open: the gate won't wind up while the door's open, and the door won't open while the gate's up or anything
 // alive is in the passage.
-const GATE = { raiseInside: 2.0, raiseOutside: 3.5, lower: 1.0, lift: 0.7, drop: 0.35, noise: 14, slamNoise: 16, doorOpen: 4 };
+const GATE = { townWind: 1.2, raiseInside: 2.0, raiseOutside: 3.5, lower: 1.0, lift: 0.7, drop: 0.35, noise: 14, slamNoise: 16, doorOpen: 4 };
 const gate = { state: 'shut', k: 0, t: 0 };
 const inner = { open: false, k: 0, t: 0 };
 const gateOutside = () => ({ x: W.spots.gate.x, z: W.spots.gate.z - 0.6 });
@@ -387,11 +387,13 @@ function useGatehouse() {
     }
     return true;
   }
-  if (near(W.door, 2.2)) {
-    if (inner.open) return true;
+  // the town gate's winches: wind it open; it slides shut again by itself
+  if (near(W.winches.townIn, 1.3) || near(W.winches.townOut, 1.4)) {
+    if (me.clutch || me.atk || inner.open) return true;
     if (gate.state !== 'shut') { say('The outer gate is open. The town gate won\'t open until it\'s shut.', 2.5); return true; }
     if (passageOccupied()) { say('The town gate won\'t open with them in here.', 2.5); return true; }
-    net.event('door', { open: true }); setDoor(true);
+    me.crank = { t: 0, need: GATE.townWind, noiseT: 99, dir: 'town' };
+    say('Winding the town gate open...', 1.2);
     return true;
   }
   return false;
@@ -401,7 +403,7 @@ function gateStep(dt, rawDt, moving) {
   const C = me.crank;
   if (C) {
     const stop = (msg) => { me.crank = null; $('loot').style.opacity = '0'; if (msg) say(msg, 1.2); };
-    if ((C.dir === 'up' && gate.state !== 'shut') || (C.dir === 'down' && gate.state !== 'open')) stop();
+    if ((C.dir === 'up' && gate.state !== 'shut') || (C.dir === 'down' && gate.state !== 'open') || (C.dir === 'town' && (inner.open || gate.state !== 'shut' || passageOccupied()))) stop();
     else if (!keys.has('f')) stop();
     else if (moving || me.atk || me.clutch || me.held || !me.alive || me.hurtT > 0.2) stop('Interrupted.');
     else if (C.dir === 'down' && (underGate(me.x, me.z) || [...net.remotes.values()].some((r) => { const d = net.sample(r); return d && underGate(d.x, d.z); }))) { $('loot').style.setProperty('--p', 0); }
@@ -410,8 +412,9 @@ function gateStep(dt, rawDt, moving) {
       if (C.noiseT <= 0 && C.dir === 'up') { C.noiseT = 0.6; const o = gateOutside(); makeNoise(o.x, o.z, GATE.noise); if (!A.play('gate-winch', 0.5, { x: o.x, y: 2, z: o.z })) A.fx('block', 0.5); }
       $('loot').style.opacity = '1'; $('loot').style.setProperty('--p', Math.min(1, C.t / C.need));
       if (C.t >= C.need) {
-        const s = C.dir === 'up' ? 'opening' : 'closing';
-        stop(); net.event('gate', { s }); setGateState(s);
+        stop();
+        if (C.dir === 'town') { net.event('door', { open: true }); setDoor(true); }
+        else { const s = C.dir === 'up' ? 'opening' : 'closing'; net.event('gate', { s }); setGateState(s); }
       }
     }
   }

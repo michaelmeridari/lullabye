@@ -79,7 +79,10 @@ export function buildWorld(scene) {
     const arm = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.4, 0.05), grey(0x2e2e2c)); arm.position.set(0.22, 0.16, 0); g.add(arm);
     return g;
   };
-  const winchIn = winch(PW - 0.12, -PASSAGE + 0.75, 0), winchOut = winch(PW + 0.6, -PASSAGE - 1.0, Math.PI);
+  winch(PW - 0.12, -PASSAGE + 0.75, 0); winch(PW + 0.6, -PASSAGE - 1.0, Math.PI);   // the outer gate's, inside and out
+  winch(PW - 0.12, -0.9, 0); winch(PW + 0.6, 0.62, Math.PI);                         // the town gate's, in the passage and in town
+  // a beam over each pair of gates, so there's no gap above them
+  for (const zEnd of [-PASSAGE, -0.1]) box(0, 3.6, zEnd, PW * 2, 0.6, 0.5, 0x4a4640, false);
   // a pair of gate leaves that part in the middle and slide into the side walls (the outer pair has a spy slit)
   const leaves = (z, slit, colour) => {
     const pair = [];
@@ -251,5 +254,5 @@ export function buildWorld(scene) {
   };
   const blockAt = (z) => (z > 0 ? 0 : Math.min(BLOCKS, Math.ceil(-z / BLOCK)));
   return { isSafe, isSafeLullaby, inPassage, collide, canSee, path, boxes, spots, setGate, setInner, PASSAGE,
-    winches: { inside: { x: 0.6, z: -PASSAGE + 0.75 }, outside: { x: 1.6, z: -PASSAGE - 1.0 } }, door: { x: 0, z: -0.1 }, blockAt, bounds: { x0: -30, x1: 30, z0: -BLOCKS * BLOCK, z1: -0.9 } };   // z1: right up to the wall
+    winches: { inside: { x: 0.6, z: -PASSAGE + 0.75 }, outside: { x: 1.6, z: -PASSAGE - 1.0 }, townIn: { x: 0.6, z: -0.9 }, townOut: { x: 1.6, z: 0.9 } }, door: { x: 0, z: -0.1 }, blockAt, bounds: { x0: -30, x1: 30, z0: -BLOCKS * BLOCK, z1: -0.9 } };   // z1: right up to the wall
 }
