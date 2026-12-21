@@ -5,7 +5,7 @@
 // Controls: click to capture the mouse. W A S D walk, Shift sprints (loud), C crouches (quiet),
 // G throws a stone (a noise where it lands), Q / E peek round corners (your body stays hidden), F uses what's in front of you (food store, shop,
 // plaque, a cache on the ground). Left click attacks (tap: quick, hold: heavy), right click blocks,
-// Space dodges (the way you're moving, else back), hold V to zoom. N shows the noise rings and the
+// Space jumps, hold V to zoom. N shows the noise rings and the
 // monsters' minds (debug), Tab your stats. The title screen picks which monsters are out there.
 import * as THREE from 'three';
 import { buildWorld } from './world.js';
@@ -314,7 +314,7 @@ addEventListener('keydown', (e) => {
   if (k === 'l') { $('checks').classList.toggle('on'); if ($('checks').classList.contains('on')) document.exitPointerLock?.(); }
   if (k === 'f') use();
   if (k === 'g') throwStone();
-  if (k === ' ') { e.preventDefault(); dodge(); }
+  if (k === ' ') { e.preventDefault(); dodge(); }   // (jumps)
 });
 addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
 addEventListener('blur', () => keys.clear());
@@ -391,7 +391,7 @@ function setDoor(open) {
   inner.open = open; inner.t = 0;
   snd('gate-slam', 'slam', open ? 0.2 : 0.4, { x: 0, z: -0.3 });
 }
-const passageOccupied = () => shView.some((v) => v.mode !== 'dead' && v.mode !== 'gone' && W.inPassage(v.x, v.z));
+const passageOccupied = () => shView.some((v) => v.mode !== 'dead' && v.mode !== 'gone' && W.inPassage(v.x, v.z)) || (monsterView.on !== 0 && W.inPassage(monsterView.x, monsterView.z));   // her too
 // F at a winch or at the door: returns true if it did something
 function useGatehouse() {
   const near = (p, r) => Math.hypot(me.x - p.x, me.z - p.z) < r;
@@ -654,7 +654,7 @@ function blood(x, z, heavy) {
   }
 }
 
-// ---------- dodge: a quick step, the way you're moving (else back); a moment where nothing lands ----------
+// ---------- Space: a jump (or, held by one of them, struggling free) ----------
 function dodge() {
   if (me.clutch) {                                        // struggling
     me.clutch.presses++; kick(0.01, 0.4);
@@ -665,13 +665,14 @@ function dodge() {
     }
     return;
   }
-  if (!me.alive || me.held || me.dodgeCd > 0) return;
-  const f = (keys.has('w') ? 1 : 0) - (keys.has('s') ? 1 : 0), s = (keys.has('d') ? 1 : 0) - (keys.has('a') ? 1 : 0);
-  const ff = f || s ? f : -1, len = Math.hypot(ff, s);
-  const fx = -Math.sin(me.yaw), fz = -Math.cos(me.yaw), rx = Math.cos(me.yaw), rz = -Math.sin(me.yaw);
-  me.dodge = { t: 0, dx: (fx * ff + rx * s) / len, dz: (fz * ff + rz * s) / len };
-  me.dodgeCd = 0.9; me.atk = null;
-  makeNoise(me.x, me.z, NOISE.walk); A.step(0.6);
+  // a jump: up about half a metre (over the lowest rocks), and you land with a thud others can hear
+  if (!me.alive || me.held || me.jh > 0 || me.crouch || me.block) return;
+  me.jv = 3.2; me.jh = 0.001;
+}
+function jumpStep(dt) {
+  if (!(me.jh > 0)) return;
+  me.jh += me.jv * dt; me.jv -= 10 * dt;
+  if (me.jh <= 0) { me.jh = 0; me.jv = 0; makeNoise(me.x, me.z, NOISE.walk * 1.3); A.step(0.9); kick(0.02, 0); }
 }
 
 function throwStone() {
@@ -914,13 +915,13 @@ function frame() {
       if (me.block && gait === 'sprint') gait = 'walk';
       const speed = { crouch: 1.0, walk: 1.6, sprint: 4.0 }[gait] * (me.health < 30 ? 0.7 : 1) * (me.hunger < 15 ? 0.8 : 1) * (me.block || me.atk ? 0.55 : 1);
       const len = Math.hypot(f, s), fx = -Math.sin(me.yaw), fz = -Math.cos(me.yaw), rx = Math.cos(me.yaw), rz = -Math.sin(me.yaw);
-      [me.x, me.z] = W.collide(me.x + (fx * f + rx * s) / len * speed * dt, me.z + (fz * f + rz * s) / len * speed * dt, 0.35, me.y);
+      [me.x, me.z] = W.collide(me.x + (fx * f + rx * s) / len * speed * dt, me.z + (fz * f + rz * s) / len * speed * dt, 0.35, me.y + (me.jh || 0));
       me.stepT -= dt * { crouch: 1.3, walk: 1.8, sprint: 3.2 }[gait];
       if (me.stepT <= 0) { me.stepT = 1; makeNoise(me.x, me.z, NOISE[gait]); A.step(gait === 'sprint' ? 1 : gait === 'walk' ? 0.4 : 0.1); }
     }
   }
   // dodging: 3 m in a quarter of a second
-  me.dodgeCd -= dt;
+  me.dodgeCd -= dt; jumpStep(dt);
   if (me.dodge) {
     me.dodge.t += dt;
     if (me.dodge.t < 0.25 && me.alive && !me.held) [me.x, me.z] = W.collide(me.x + me.dodge.dx * 12 * dt, me.z + me.dodge.dz * 12 * dt, 0.35, me.y);
@@ -1002,7 +1003,7 @@ function frame() {
     for (const r of net.remotes.values()) { const d = net.sample(r); if (d) players.push({ id: r.id, x: d.x, y: d.y || 0, z: d.z, moving: !!d.mv, crouch: !!d.cr, lit: false, alive: d.alive !== false }); }
     const wopts = { isSafe: W.isSafe, canSee: W.canSee, collide: W.collide, path: W.path, bounds: W.bounds };
     if (enabled.lullaby) {
-      for (const e of stepLullaby(L, dt, players, noises, { ...wopts, isSafe: W.isSafeLullaby })) monsterCall(e);
+      for (const e of stepLullaby(L, dt, players, noises, wopts)) monsterCall(e);
       monsterView = { x: L.x, z: L.z, face: L.face, mode: L.mode, victim: L.victim, speed: L.speed, tx: L.target?.x, tz: L.target?.z, on: 1 };
     } else monsterView = { x: 0, z: -500, face: 0, mode: 'drift', on: 0 };
     if (enabled.shambler) PACKS.forEach(({ P }, pi) => { const mem = SHS.filter((S) => S.pack === pi); if (!mem.some((S) => S.raid)) stepPack(P, mem, dt, Math.random, W.bounds, roadX); });
@@ -1130,7 +1131,7 @@ function frame() {
     m.position.set(d.x, d.y || 0, d.z); m.rotation.y = d.yaw; m.visible = d.alive !== false;
     if (m.userData.tagName !== r.name) { m.remove(m.userData.tag); m.userData.tag = nameTag(r.name); m.userData.tag.position.y = 2.3; m.add(m.userData.tag); m.userData.tagName = r.name; }
   }
-  net.sendState({ x: +me.x.toFixed(2), y: +me.y.toFixed(2), z: +me.z.toFixed(2), yaw: +me.yaw.toFixed(3), mv: moving ? 1 : 0, cr: me.crouch ? 1 : 0, alive: me.alive && me.held !== 'eaten' });
+  net.sendState({ x: +me.x.toFixed(2), y: +(me.y + (me.jh || 0)).toFixed(2), z: +me.z.toFixed(2), yaw: +me.yaw.toFixed(3), mv: moving ? 1 : 0, cr: me.crouch ? 1 : 0, alive: me.alive && me.held !== 'eaten' });
 
   // ---- camera ----
   // peeking: hold Q or E. Only your head leans out; your body (what monsters see) stays put.
@@ -1143,8 +1144,8 @@ function frame() {
     if (k <= 0.05) { lx = 0; lz = 0; }
   }
   roll -= lean * 0.16;
-  camera.position.set(me.x + lx + (Math.random() - 0.5) * shake, me.y + camY + (moving ? Math.sin(t * { crouch: 6, walk: 7.5, sprint: 11 }[gait]) * { crouch: 0.006, walk: 0.01, sprint: 0.018 }[gait] : 0) + (Math.random() - 0.5) * shake, me.z + lz);
-  target.set(me.x + lx - Math.sin(me.yaw) * Math.cos(me.pitch), me.y + camY + Math.sin(me.pitch), me.z + lz - Math.cos(me.yaw) * Math.cos(me.pitch));
+  camera.position.set(me.x + lx + (Math.random() - 0.5) * shake, me.y + (me.jh || 0) + camY + (moving ? Math.sin(t * { crouch: 6, walk: 7.5, sprint: 11 }[gait]) * { crouch: 0.006, walk: 0.01, sprint: 0.018 }[gait] : 0) + (Math.random() - 0.5) * shake, me.z + lz);
+  target.set(me.x + lx - Math.sin(me.yaw) * Math.cos(me.pitch), me.y + (me.jh || 0) + camY + Math.sin(me.pitch), me.z + lz - Math.cos(me.yaw) * Math.cos(me.pitch));
   if (me.held === 'lift' || me.held === 'eaten') { M.faceWorld(faceW); target.lerp(faceW, Math.min(1, me.heldT / 0.4)); }
   camera.lookAt(target);
   camKick.pitch *= Math.exp(-rawDt * 14); camKick.roll *= Math.exp(-rawDt * 10);

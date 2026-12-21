@@ -8,7 +8,7 @@ This is the first **grey-box slice**: one gatehouse yard, one winding road of 7 
 
 - **W A S D** walk, **Shift** sprint (loud), **C** crouch (quiet)
 - **G** throw a stone: it makes a noise where it lands
-- **Left click** attack (tap: quick, hold: heavy), **right click** block, **Space** dodge, **hold V** zoom
+- **Left click** attack (tap: quick, hold: heavy), **right click** block, **Space** jump, **hold V** zoom
 - **F** use (food store, shop, plaque, caches on the road; hold at the outer gate to crank it open), **Q / E** peek round corners (you stay hidden)
 - **N** noise rings and what the Lullaby is doing, **Tab** your stats
 
