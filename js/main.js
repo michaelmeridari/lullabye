@@ -313,6 +313,11 @@ function hurt(n, cause, shake) {
 function die(cause) {
   if (!me.alive && cause !== 'lullaby') return;
   me.alive = false; me.cause = cause; me.deadT = 0; me.atk = null; me.block = false;
+  if (me.weapon === 'axe') {               // it drops where you fall, for someone else to find
+    const d = { x: +me.x.toFixed(2), z: +me.z.toFixed(2), r: 'er', need: 1.2, total: 0 };
+    if (me.y < -1) Object.assign(d, { x: W.hatch.top.x, z: W.hatch.top.z - 0.6 });   // (down in the shelter: it's left by the hatch)
+    net.event('loot', d); onEvent(net.id, 'loot', d); setWeapon('pipe');
+  }
   const fullName = `${me.name}${generation > 1 ? ' ' + roman(generation) : ''}`;
   net.died(fullName);
   setTimeout(() => { $('deadTitle').textContent = DEATHS[cause] || 'You died.'; $('dead').classList.add('on'); $('deadName').textContent = fullName; }, cause === 'lullaby' ? 600 : 1400);
@@ -397,7 +402,7 @@ function lootStep(dt, moving) {
   // what you've turned up so far
   const due = Math.round(c.total * f) - c.got;
   for (let k = 0; k < due; k++) {
-    if (me.food + me.supplies >= me.cap) return stop('Your pack is full.');
+    if (me.food + me.supplies >= me.cap) { if (RARITY[c.rarity].special === 'axe' && me.weapon !== 'axe') break; return stop('Your pack is full.'); }   // (the axe: dig on for it)
     c.got++; L.gained++; if (c.food) me.food++; else me.supplies++;
     say(`${c.food ? 'Food' : 'Supplies'}: ${L.gained}`, 1);
   }
@@ -829,7 +834,8 @@ function use() {
   if (useHatch()) return;
   const c = caches.find((q) => !q.taken && near(q, 1.6));
   if (c) {
-    if (me.food + me.supplies >= me.cap) { say('Your pack is full.'); return; }
+    const axeHere = RARITY[c.rarity].special === 'axe' && me.weapon !== 'axe';
+    if (me.food + me.supplies >= me.cap && !axeHere) { say('Your pack is full.'); return; }
     if (me.clutch || me.atk) return;
     me.loot = { c, noiseT: 0.3, gained: 0 };
     if (!c.prog) say(`A${c.rarity === 'uncommon' ? 'n' : ''} ${RARITY[c.rarity].name} cache.`, 1.5);
@@ -911,12 +917,13 @@ function setWeapon(w) {
   if (axeHead) { pipe.remove(axeHead); axeHead = null; }
   if (w === 'axe') {
     axeHead = new THREE.Group();
-    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.15, 0.025), new THREE.MeshLambertMaterial({ color: 0x8a2018 }));
-    blade.position.set(-0.1, 0, 0); axeHead.add(blade);
+    // the cutting edge faces away from you (forward), so it leads the blow
+    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.15, 0.2), new THREE.MeshLambertMaterial({ color: 0x8a2018 }));
+    blade.position.set(0, 0, -0.1); axeHead.add(blade);
     const edge = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.17, 0.03), new THREE.MeshLambertMaterial({ color: 0xb8b8b0 }));
-    edge.position.set(-0.2, 0, 0); axeHead.add(edge);
-    const spike = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.05, 0.03), new THREE.MeshLambertMaterial({ color: 0x8a2018 }));
-    spike.position.set(0.06, 0, 0); axeHead.add(spike);
+    edge.position.set(0, 0, -0.2); axeHead.add(edge);
+    const spike = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.05, 0.09), new THREE.MeshLambertMaterial({ color: 0x8a2018 }));
+    spike.position.set(0, 0, 0.06); axeHead.add(spike);
     axeHead.position.y = 0.33; pipe.add(axeHead); onWeaponLayer(axeHead);
     pipe.material.color.setHex(0x6a5038);                // a wooden haft
   } else pipe.material.color.setHex(0x5e5a54);
@@ -1399,4 +1406,4 @@ function frame() {
 frame();
 
 // for automated tests only: ?debug exposes the state
-if (new URLSearchParams(location.search).has('debug')) window.__ly = { me, L, M, W, SHS, shView, enabled, caches, wpn, raid, hatch, toggleRaid, useHatch, gate, inner, get food() { return townFood; }, get stock() { return shopStock; }, net };
+if (new URLSearchParams(location.search).has('debug')) window.__ly = { me, L, M, W, SHS, shView, enabled, caches, wpn, raid, hatch, toggleRaid, useHatch, gate, inner, get food() { return townFood; }, get stock() { return shopStock; }, net, setWeapon, die };
