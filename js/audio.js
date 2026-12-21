@@ -15,7 +15,7 @@ const hz = (m) => 440 * Math.pow(2, (m - 69) / 12);
 export function createAudio() {
   let out = null, vol = 1;
   const lastTake = {};
-  let ac = null, songIn, songOut, pan, lp, sfx, sched, next = 0, idx = 0, menace = 0;
+  let ac = null, songIn, songOut, pan, lp, sfx, duck, sched, next = 0, idx = 0, menace = 0, heart = 0, nextBeat = 0;
   const buf = {};
   const A = { on: false };
 
@@ -38,7 +38,8 @@ export function createAudio() {
     songIn.connect(lp); lp.connect(songOut); lp.connect(dl); dl.connect(fb); fb.connect(dl); dl.connect(songOut);
     pan = ac.createPanner(); pan.panningModel = 'HRTF'; pan.distanceModel = 'linear'; pan.rolloffFactor = 0;
     songOut.connect(pan); pan.connect(out);
-    sfx = ac.createDynamicsCompressor(); sfx.threshold.value = -12; sfx.ratio.value = 12; sfx.connect(out);
+    sfx = ac.createDynamicsCompressor(); sfx.threshold.value = -12; sfx.ratio.value = 12;
+    duck = ac.createGain(); sfx.connect(duck); duck.connect(out);   // everything but the song: pushed down when she's close
     next = ac.currentTime + 0.2;
     sched = setInterval(() => {
       while (next < ac.currentTime + 0.6) {
@@ -65,7 +66,21 @@ export function createAudio() {
     const now = ac.currentTime, dist = Math.hypot(M.x - L.x, M.z - L.z);
     menace = Math.max(M.menace, Math.max(0, (12 - dist) / 12) * 0.6);     // close is wrong, whatever it's doing
     const listening = M.mode === 'listen';                                 // the sudden quiet
-    const vol = listening ? 0.02 : Math.max(0, Math.min(0.9, (40 - dist) / 40)) * (0.35 + menace * 0.65);
+    // it swells steeply in the last 15 m, and pushes everything else down, so it cuts through a fight
+    const near = Math.max(0, (15 - dist) / 15);
+    const vol = listening ? 0.02 : Math.max(0, Math.min(0.9, (40 - dist) / 40)) * (0.35 + menace * 0.65) * (1 + 2.2 * near * near);
+    duck.gain.setTargetAtTime(listening ? 1 : 1 - 0.55 * near, now, 0.25);
+    // your heartbeat (insanity): lub-dub, faster as it climbs
+    if (heart > 0.01 && now >= nextBeat) {
+      const gap = 1.1 - 0.6 * heart;
+      for (const [off, f, g] of [[0, 58, 0.55], [0.16, 50, 0.4]]) {
+        const o = ac.createOscillator(), gn = ac.createGain(), t = now + off;
+        o.type = 'sine'; o.frequency.setValueAtTime(f, t); o.frequency.exponentialRampToValueAtTime(f * 0.7, t + 0.15);
+        gn.gain.setValueAtTime(0.0001, t); gn.gain.exponentialRampToValueAtTime(g * (0.3 + 0.7 * heart), t + 0.02); gn.gain.exponentialRampToValueAtTime(0.0001, t + 0.2);
+        o.connect(gn); gn.connect(out); o.start(t); o.stop(t + 0.25);
+      }
+      nextBeat = now + gap;
+    }
     songOut.gain.setTargetAtTime(vol, now, listening ? 0.08 : 0.4);
     lp.frequency.setTargetAtTime(700 + (1 - Math.min(1, dist / 40)) * 2600, now, 0.3);
     const set = (p, k, v) => (p[k] ? p[k].setValueAtTime(v, now) : null);
@@ -176,6 +191,22 @@ export function createAudio() {
     return true;
   };
   A.volume = (v) => { vol = v; if (out) out.gain.value = v; };
+  A.setHeart = (h) => { heart = Math.max(0, Math.min(1, h)); };
+  // a snatch of her song from somewhere she isn't (insanity): a few notes, from (x, z)
+  A.phantom = (x, z, g = 0.5) => {
+    if (!ac) return;
+    const pn = ac.createPanner(); pn.panningModel = 'HRTF'; pn.distanceModel = 'linear'; pn.rolloffFactor = 0;
+    if (pn.positionX) { pn.positionX.value = x; pn.positionY.value = 2.2; pn.positionZ.value = z; } else pn.setPosition(x, 2.2, z);
+    const f = ac.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 1300; const gn = ac.createGain(); gn.gain.value = g;
+    f.connect(gn); gn.connect(pn); pn.connect(out);
+    let t = ac.currentTime + 0.05; const start = Math.floor(Math.random() * (MEL.length - 5));
+    for (let i = 0; i < 4; i++) {
+      const [m, d] = MEL[start + i]; if (!m) { t += d * BEAT; continue; }
+      const o = ac.createOscillator(), og = ac.createGain(); o.type = 'triangle'; o.frequency.value = hz(m); o.detune.value = (Math.random() - 0.5) * 40;
+      og.gain.setValueAtTime(0, t); og.gain.linearRampToValueAtTime(0.16, t + 0.12); og.gain.exponentialRampToValueAtTime(0.0008, t + d * BEAT * 1.5);
+      o.connect(og); og.connect(f); o.start(t); o.stop(t + d * BEAT * 1.6); t += d * BEAT;
+    }
+  };
   A.stop = () => clearInterval(sched);
   return A;
 }

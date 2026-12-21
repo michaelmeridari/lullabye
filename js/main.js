@@ -39,7 +39,7 @@ const say = (text, secs = 3) => { const m = $('msg'); m.textContent = text; m.cl
 
 // ---------- me ----------
 const me = {
-  x: W.spots.spawn.x, z: W.spots.spawn.z, yaw: Math.atan2(W.spots.spawn.x - W.spots.gate.x, W.spots.spawn.z - W.spots.gate.z), pitch: 0, name: 'Wanderer',
+  x: W.spots.spawn.x, z: W.spots.spawn.z, yaw: 0, y: W.floorAt(W.spots.spawn.x, W.spots.spawn.z), pitch: 0, name: 'Wanderer',
   health: 100, hunger: 100, sanity: 100, supplies: 0, food: 0, stones: 3, cap: 10,
   alive: true, crouch: false, held: null, heldT: 0, stepT: 0, muttT: 0, deadT: 0, cause: null,
   atk: null, block: false, dodge: null, dodgeCd: 0, hurtT: 0, loot: null, crank: null, weapon: 'pipe',
@@ -74,7 +74,7 @@ const makeNoise = (x, z, r, by = net.id, send = true) => {
 };
 
 // ---------- the Lullaby: the AI (host only) and the body everyone sees ----------
-const L = createLullaby(W.spots.gate.x, -45);
+const L = createLullaby(W.spots.gate.x, -65);
 let remoteMonster = null;
 const M = createLullabyModel(scene);
 
@@ -84,7 +84,7 @@ try { Object.assign(enabled, JSON.parse(localStorage.getItem('ly.mods') || '{}')
 $('m-lullaby').checked = enabled.lullaby; $('m-shambler').checked = enabled.shambler;
 
 // ---------- shamblers: packs of three to five that roam the wild, moaning as they go ----------
-const PACKS = [[-34, 3], [-46, 4], [-62, 4], [-80, 5]].map(([z, n], i) => ({ P: createPack(roadX(z) + (i % 2 ? 7 : -7), z), n }));
+const PACKS = [[-44, 3], [-62, 4], [-80, 4], [-98, 5]].map(([z, n], i) => ({ P: createPack(roadX(z) + (i % 2 ? 7 : -7), z), n }));
 const SHS = [];
 PACKS.forEach(({ P, n }, pi) => { for (let k = 0; k < n; k++) { const a = k * 2.4; SHS.push(createShambler(P.x + Math.cos(a) * 1.6, P.z + Math.sin(a) * 1.6, pi)); } });
 SHS.forEach((S, i) => { S.grabber = i % 3 === 1; });   // about a third of them grab
@@ -252,7 +252,7 @@ function letGo(msg) {
 const DEATHS = { lullaby: 'It sang you to sleep.', shambler: 'Beaten down in the fog.', hunger: 'You starved.' };
 function hurt(n, cause, shake) {
   if (!me.alive) return;
-  me.health -= n; me.hurtT = shake;
+  me.health -= n; me.hurtT = shake; me.sanity = Math.max(0, me.sanity - n * 0.15);   // getting hurt frays you
   if (me.health <= 0) { me.health = 0; die(cause); }
 }
 function die(cause) {
@@ -273,7 +273,7 @@ function eaten() {
 }
 function respawn() {
   generation++; localStorage.setItem('ly.gen', generation);
-  Object.assign(me, { x: W.spots.spawn.x, z: W.spots.spawn.z, yaw: Math.atan2(W.spots.spawn.x - W.spots.gate.x, W.spots.spawn.z - W.spots.gate.z), pitch: 0, health: 100, hunger: 100, sanity: 100, supplies: 0, food: 0, stones: 3, alive: true, held: null, cause: null, atk: null, block: false, dodge: null, clutch: null, loot: null });
+  Object.assign(me, { x: W.spots.spawn.x, z: W.spots.spawn.z, y: W.floorAt(W.spots.spawn.x, W.spots.spawn.z), yaw: 0, pitch: 0, health: 100, hunger: 100, sanity: 100, supplies: 0, food: 0, stones: 3, alive: true, held: null, cause: null, atk: null, block: false, dodge: null, clutch: null, loot: null });
   setWeapon('pipe');   // a new generation starts with a pipe
   $('dead').classList.remove('on');
   say(`${me.name} ${roman(generation)} wakes in the shelter.`);
@@ -502,7 +502,7 @@ function strike() {
 }
 
 // ---------- weight: hit-stop, camera kicks, blood ----------
-let hitStop = 0, lean = 0;
+let hitStop = 0, lean = 0, insane = 0, insaneShown = -1, phantomT = 6;
 const camKick = { pitch: 0, roll: 0, yaw: 0 };
 function kick(pitch, roll) { camKick.pitch += pitch; camKick.roll += (Math.random() < 0.5 ? -1 : 1) * roll * 0.04; }
 const gore = [];
@@ -523,7 +523,7 @@ function dodge() {
     if (me.clutch.presses >= SH.struggle) {
       const i = letGo('You tear free.'); snd('block-hit', 'block', 0.6);
       if (net.isHost()) shoveShambler(SHS[i]); else net.event('free', { i });
-      const v = shView[i]; if (v) { const dx = me.x - v.x, dz = me.z - v.z, d = Math.hypot(dx, dz) || 1; [me.x, me.z] = W.collide(me.x + dx / d * 0.8, me.z + dz / d * 0.8, 0.35); }
+      const v = shView[i]; if (v) { const dx = me.x - v.x, dz = me.z - v.z, d = Math.hypot(dx, dz) || 1; [me.x, me.z] = W.collide(me.x + dx / d * 0.8, me.z + dz / d * 0.8, 0.35, me.y); }
     }
     return;
   }
@@ -772,7 +772,7 @@ function frame() {
       if (me.block && gait === 'sprint') gait = 'walk';
       const speed = { crouch: 1.0, walk: 1.6, sprint: 4.0 }[gait] * (me.health < 30 ? 0.7 : 1) * (me.hunger < 15 ? 0.8 : 1) * (me.block || me.atk ? 0.55 : 1);
       const len = Math.hypot(f, s), fx = -Math.sin(me.yaw), fz = -Math.cos(me.yaw), rx = Math.cos(me.yaw), rz = -Math.sin(me.yaw);
-      [me.x, me.z] = W.collide(me.x + (fx * f + rx * s) / len * speed * dt, me.z + (fz * f + rz * s) / len * speed * dt, 0.35);
+      [me.x, me.z] = W.collide(me.x + (fx * f + rx * s) / len * speed * dt, me.z + (fz * f + rz * s) / len * speed * dt, 0.35, me.y);
       me.stepT -= dt * { crouch: 1.3, walk: 1.8, sprint: 3.2 }[gait];
       if (me.stepT <= 0) { me.stepT = 1; makeNoise(me.x, me.z, NOISE[gait]); A.step(gait === 'sprint' ? 1 : gait === 'walk' ? 0.4 : 0.1); }
     }
@@ -781,11 +781,11 @@ function frame() {
   me.dodgeCd -= dt;
   if (me.dodge) {
     me.dodge.t += dt;
-    if (me.dodge.t < 0.25 && me.alive && !me.held) [me.x, me.z] = W.collide(me.x + me.dodge.dx * 12 * dt, me.z + me.dodge.dz * 12 * dt, 0.35);
+    if (me.dodge.t < 0.25 && me.alive && !me.held) [me.x, me.z] = W.collide(me.x + me.dodge.dx * 12 * dt, me.z + me.dodge.dz * 12 * dt, 0.35, me.y);
     if (me.dodge.t > 0.45) me.dodge = null;
   }
   // shoved back by a blocked blow
-  if (me.shove) { me.shove.t += dt; if (me.shove.t < 0.15) [me.x, me.z] = W.collide(me.x + me.shove.x * 3 * dt, me.z + me.shove.z * 3 * dt, 0.35); else me.shove = null; }
+  if (me.shove) { me.shove.t += dt; if (me.shove.t < 0.15) [me.x, me.z] = W.collide(me.x + me.shove.x * 3 * dt, me.z + me.shove.z * 3 * dt, 0.35, me.y); else me.shove = null; }
   me.blockHitT = Math.max(0, (me.blockHitT || 0) - rawDt);
   // attacking
   if (me.atk) {
@@ -795,7 +795,7 @@ function frame() {
       if (!me.atk.done && me.atk.t >= w.hitAt) { me.atk.done = true; strike(); }
       if (me.atk && me.atk.t < w.hitAt + 0.05 && !me.held) {   // you step into the blow
         const lunge = (me.atk.heavy ? 2.2 : 1.2) * dt;
-        [me.x, me.z] = W.collide(me.x - Math.sin(me.yaw) * lunge, me.z - Math.cos(me.yaw) * lunge, 0.35);
+        [me.x, me.z] = W.collide(me.x - Math.sin(me.yaw) * lunge, me.z - Math.cos(me.yaw) * lunge, 0.35, me.y);
       }
       const canChain = me.atk.queued && !me.atk.heavy && me.atk.done && me.atk.t >= w.hitAt + (me.atk.result === 'miss' ? 0.38 : 0.32);
       if (canChain || me.atk.t >= (me.atk.len || w.len)) {
@@ -805,6 +805,7 @@ function frame() {
     } else if (me.atk.t > 1.5) release();               // held too long: it goes anyway
   }
   me.hurtT = Math.max(0, me.hurtT - dt);
+  me.y += (W.floorAt(me.x, me.z) - me.y) * Math.min(1, dt * 14);   // up and down the shelter steps
   lootStep(dt, moving);
   gateStep(dt, rawDt, moving);
   if (me.clutch) {
@@ -826,7 +827,20 @@ function frame() {
     me.hunger = Math.max(0, me.hunger - dt * 0.12);
     if (me.hunger <= 0) hurt(dt * 0.5, 'hunger', 0);
     const block = W.blockAt(me.z);
-    me.sanity = W.isSafe(me.x, me.z) ? Math.min(100, me.sanity + dt * 3) : Math.max(0, me.sanity - dt * 0.12 * block);
+    if (W.isSafe(me.x, me.z)) me.sanity = Math.min(100, me.sanity + dt * 3);
+    else {
+      let drain = 0.12 * block;                                    // the further out, the more it wears on you
+      // zombies on you: each one close and after you
+      const close = shView.filter((v) => v.mode !== 'dead' && v.mode !== 'gone' && v.mode !== 'idle' && v.mode !== 'down' && Math.hypot(v.x - me.x, v.z - me.z) < 7).length;
+      drain += Math.min(4, close) * 0.5;
+      // her: near, worse if you can see her, worse still if she's on to you
+      if (monsterView.on !== 0) {
+        const d = Math.hypot(monsterView.x - me.x, monsterView.z - me.z);
+        if (d < 25) drain += (25 - d) / 25 * 1.4 * (W.canSee(me.x, me.z, monsterView.x, monsterView.z, 2.4, 1.55) ? 1.6 : 1) * (monsterView.mode === 'lock' ? 1.5 : 1);
+      }
+      if (me.clutch) drain += 1.5;
+      me.sanity = Math.max(0, me.sanity - dt * drain);
+    }
     // low sanity makes you louder: muttering (concept doc, Insanity meter)
     if (me.sanity < 40) { me.muttT -= dt; if (me.muttT <= 0) { me.muttT = 2 + me.sanity / 10; makeNoise(me.x, me.z, NOISE.mutter * (1 - me.sanity / 60)); if (me.sanity < 25) say('You hear yourself humming.', 2); } }
   }
@@ -906,6 +920,27 @@ function frame() {
     if (g.life <= 0) { scene.remove(g.m); gore.splice(i, 1); }
   }
 
+  // ---- what insanity does: tunnel vision and drained colour, your heartbeat, and (near the bottom) her song from
+  // somewhere she isn't, and the world swaying
+  {
+    const ins = started && me.alive ? 1 - me.sanity / 100 : 0;
+    insane += (ins - insane) * Math.min(1, rawDt * 1.5);
+    if (Math.abs(insane - insaneShown) > 0.01) {
+      insaneShown = insane;
+      $('insane').style.opacity = String(Math.max(0, (insane - 0.25) / 0.75));
+      canvas.style.filter = insane > 0.3 ? `saturate(${(1 - 0.75 * (insane - 0.3) / 0.7).toFixed(2)}) contrast(${(1 + 0.15 * (insane - 0.3) / 0.7).toFixed(2)})` : '';
+    }
+    A.setHeart(me.sanity < 50 && me.alive ? (50 - me.sanity) / 50 : 0);
+    if (me.alive && me.sanity < 25) {
+      phantomT -= rawDt;
+      if (phantomT <= 0) {
+        phantomT = 8 + Math.random() * 12;
+        const real = Math.atan2(monsterView.x - me.x, monsterView.z - me.z), a = real + Math.PI * (0.5 + Math.random()), r = 15 + Math.random() * 12;
+        A.phantom(me.x + Math.sin(a) * r, me.z + Math.cos(a) * r, 0.4 + (25 - me.sanity) / 50);
+      }
+    }
+  }
+
   // ---- held by it: lifted, dropped, eaten ----
   let camY = me.crouch ? 1.05 : 1.55, shake = me.hurtT * 0.15 + (me.clutch ? 0.025 : 0), roll = 0;
   if (!me.alive && me.cause && me.cause !== 'lullaby') {   // beaten down: you fall
@@ -930,10 +965,10 @@ function frame() {
   for (const r of net.remotes.values()) {
     const d = net.sample(r); if (!d) continue;
     const m = remoteMesh(r);
-    m.position.set(d.x, 0, d.z); m.rotation.y = d.yaw; m.visible = d.alive !== false;
+    m.position.set(d.x, d.y || 0, d.z); m.rotation.y = d.yaw; m.visible = d.alive !== false;
     if (m.userData.tagName !== r.name) { m.remove(m.userData.tag); m.userData.tag = nameTag(r.name); m.userData.tag.position.y = 2.3; m.add(m.userData.tag); m.userData.tagName = r.name; }
   }
-  net.sendState({ x: +me.x.toFixed(2), y: 0, z: +me.z.toFixed(2), yaw: +me.yaw.toFixed(3), mv: moving ? 1 : 0, cr: me.crouch ? 1 : 0, alive: me.alive && me.held !== 'eaten' });
+  net.sendState({ x: +me.x.toFixed(2), y: +me.y.toFixed(2), z: +me.z.toFixed(2), yaw: +me.yaw.toFixed(3), mv: moving ? 1 : 0, cr: me.crouch ? 1 : 0, alive: me.alive && me.held !== 'eaten' });
 
   // ---- camera ----
   // peeking: hold Q or E. Only your head leans out; your body (what monsters see) stays put.
@@ -941,18 +976,19 @@ function frame() {
   lean += (wantLean - lean) * Math.min(1, rawDt * 9);
   let lx = Math.cos(me.yaw) * 0.5 * lean, lz = -Math.sin(me.yaw) * 0.5 * lean;
   for (let k = 1; k >= 0; k -= 0.1) {                       // don't lean your head into a wall
-    const [cx, cz] = W.collide(me.x + lx * k, me.z + lz * k, 0.12);
+    const [cx, cz] = W.collide(me.x + lx * k, me.z + lz * k, 0.12, me.y);
     if (Math.hypot(cx - (me.x + lx * k), cz - (me.z + lz * k)) < 1e-4) { lx *= k; lz *= k; break; }
     if (k <= 0.05) { lx = 0; lz = 0; }
   }
   roll -= lean * 0.16;
-  camera.position.set(me.x + lx + (Math.random() - 0.5) * shake, camY + (moving ? Math.sin(t * { crouch: 6, walk: 7.5, sprint: 11 }[gait]) * { crouch: 0.006, walk: 0.01, sprint: 0.018 }[gait] : 0) + (Math.random() - 0.5) * shake, me.z + lz);
-  target.set(me.x + lx - Math.sin(me.yaw) * Math.cos(me.pitch), camY + Math.sin(me.pitch), me.z + lz - Math.cos(me.yaw) * Math.cos(me.pitch));
+  camera.position.set(me.x + lx + (Math.random() - 0.5) * shake, me.y + camY + (moving ? Math.sin(t * { crouch: 6, walk: 7.5, sprint: 11 }[gait]) * { crouch: 0.006, walk: 0.01, sprint: 0.018 }[gait] : 0) + (Math.random() - 0.5) * shake, me.z + lz);
+  target.set(me.x + lx - Math.sin(me.yaw) * Math.cos(me.pitch), me.y + camY + Math.sin(me.pitch), me.z + lz - Math.cos(me.yaw) * Math.cos(me.pitch));
   if (me.held === 'lift' || me.held === 'eaten') { M.faceWorld(faceW); target.lerp(faceW, Math.min(1, me.heldT / 0.4)); }
   camera.lookAt(target);
   camKick.pitch *= Math.exp(-rawDt * 14); camKick.roll *= Math.exp(-rawDt * 10);
   camKick.yaw *= Math.exp(-rawDt * 7);
   camera.rotateY(camKick.yaw); camera.rotateX(camKick.pitch); roll += camKick.roll;
+  if (me.sanity < 25 && me.alive) roll += Math.sin(t * 0.7) * 0.035 * (25 - me.sanity) / 25;   // the world sways
   if (roll) camera.rotateZ(roll);
   // zoom: hold V
   const fov = keys.has('v') && me.alive && !me.held ? 30 : 62;
