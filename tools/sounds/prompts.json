@@ -66,5 +66,13 @@
   "rummage": {
     "prompt": "Someone hurriedly rummaging through a wooden crate and a canvas bag, cloth rustling, tins and bottles clinking, a few seconds, close up, no voices, no music.",
     "seconds": 2.5
+  },
+  "gate-winch": {
+    "prompt": "A heavy iron portcullis being cranked open by hand: a rusty winch ratcheting, chains clanking and grinding, a big wooden gate groaning as it lifts, loud, outdoors, no voices, no music.",
+    "seconds": 2.5
+  },
+  "gate-slam": {
+    "prompt": "A heavy wooden and iron gate dropping shut: chains rattling loose, then a deep booming slam and a clank of a bolt, loud, outdoors, no voices, no music.",
+    "seconds": 1.8
   }
 }
