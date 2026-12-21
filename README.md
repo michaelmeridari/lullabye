@@ -9,7 +9,7 @@ This is the first **grey-box slice**: one gatehouse yard, one winding road of 7 
 - **W A S D** walk, **Shift** sprint (loud), **C** crouch (quiet)
 - **G** throw a stone: it makes a noise where it lands
 - **Left click** attack (tap: quick, hold: heavy), **right click** block, **Space** dodge, **hold V** zoom
-- **F** use (food store, shop, plaque, caches on the road), **Q / E** peek round corners (you stay hidden)
+- **F** use (food store, shop, plaque, caches on the road; hold at the outer gate to crank it open), **Q / E** peek round corners (you stay hidden)
 - **N** noise rings and what the Lullaby is doing, **Tab** your stats
 
 Headphones help: the song tells you where it is. It hears well and sees badly. If it lifts someone up, make a noise nearby to make it drop them.

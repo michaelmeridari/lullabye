@@ -42,7 +42,7 @@ const me = {
   x: W.spots.spawn.x, z: W.spots.spawn.z, yaw: Math.atan2(W.spots.spawn.x - W.spots.gate.x, W.spots.spawn.z - W.spots.gate.z), pitch: 0, name: 'Wanderer',
   health: 100, hunger: 100, sanity: 100, supplies: 0, food: 0, stones: 3, cap: 10,
   alive: true, crouch: false, held: null, heldT: 0, stepT: 0, muttT: 0, deadT: 0, cause: null,
-  atk: null, block: false, dodge: null, dodgeCd: 0, hurtT: 0, loot: null, weapon: 'pipe',
+  atk: null, block: false, dodge: null, dodgeCd: 0, hurtT: 0, loot: null, crank: null, weapon: 'pipe',
 };
 let generation = Number(localStorage.getItem('ly.gen') || 1);
 const roman = (n) => ['', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'][n] || String(n);
@@ -157,7 +157,7 @@ function addCache(x, z, food, rarity, need, total) {
   let s = 5; const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
   const span = ([a, b]) => a + rnd() * (b - a);
   for (let i = 0; i < 26; i++) {
-    const z = -4 - rnd() * 66, x = Math.sin(-z / 14) * 6 + (rnd() - 0.5) * 18, food = rnd() < 0.5;
+    const z = -W.PASSAGE - 2 - rnd() * 62, x = roadX(z) + (rnd() - 0.5) * 18, food = rnd() < 0.5;
     const rarity = rollRarity(rnd(), Math.min(1, -z / 70)), R = RARITY[rarity];
     addCache(x, z, food, rarity, span(R.time), Math.round(span(R.total)));
   }
@@ -179,6 +179,7 @@ function onEvent(from, k, d) {
     else { const dd = Math.hypot(me.x - monsterView.x, me.z - monsterView.z); if (dd < 25) A.eaten(Math.max(0.15, 1 - dd / 25)); }
   }
   else if (k === 'cache' && d) { const c = caches[d.i]; if (c) { c.taken = true; c.m.visible = false; } }
+  else if (k === 'gate' && d) setGateState(d.s);
   else if (k === 'cachep' && d) { const c = caches[d.i]; if (c && !c.taken) { c.prog = Math.max(c.prog, d.prog); c.got = Math.max(c.got, d.got); } }
   else if (k === 'hit' && d && net.isHost()) applyHit(d.i, d.dmg, d.heavy, from, d.px, d.pz, d.how);
   else if (k === 'flinch' && d) { const v = shView[d.i]; if (v) { if (d.down) A.fx('slam', near(v, 25) * 0.7); v.hitT = 0.25; v.hitHeavy = !!d.heavy; snd(d.dead ? 'sh-die' : 'sh-groan', d.dead ? 'die' : 'groan', 1, v); if (from !== net.id) blood(v.x, v.z, d.heavy); } }
@@ -347,6 +348,46 @@ function lootStep(dt, moving) {
   }
 }
 
+// ---------- the gatehouse: the outer gate opens on a hand crank. It's slow and loud, it stays up a few
+// seconds, then drops shut by itself (not on anyone standing under it). Nothing out there can open it.
+const GATE = { crankInside: 2.0, crankOutside: 3.5, stayOpen: 6, lift: 0.7, drop: 0.35, noise: 14, slamNoise: 16 };
+const gate = { state: 'shut', k: 0, t: 0 };
+const gateOutside = () => ({ x: W.spots.gate.x, z: W.spots.gate.z - 0.6 });
+function setGateState(s) {
+  if (gate.state === s) return;
+  gate.state = s; gate.t = 0;
+  if (s === 'opening') snd('gate-winch', 'slam', 0.25, gateOutside());
+  if (s === 'closing') { snd('gate-slam', 'slam', 1, gateOutside()); if (net.isHost()) { const o = gateOutside(); makeNoise(o.x, o.z, GATE.slamNoise, 'gate'); } }
+}
+function gateStep(dt, rawDt, moving) {
+  // cranking (anyone)
+  const C = me.crank;
+  if (C) {
+    const stop = (msg) => { me.crank = null; $('loot').style.opacity = '0'; if (msg) say(msg, 1.2); };
+    if (gate.state !== 'shut') stop();
+    else if (!keys.has('f')) stop();
+    else if (moving || me.atk || me.clutch || me.held || !me.alive || me.hurtT > 0.2) stop('Interrupted.');
+    else {
+      C.t += dt; C.noiseT -= dt;
+      if (C.noiseT <= 0) { C.noiseT = 0.6; const o = gateOutside(); makeNoise(o.x, o.z, GATE.noise); if (!A.play('gate-winch', 0.5, { x: o.x, y: 2, z: o.z })) A.fx('block', 0.5); }
+      $('loot').style.opacity = '1'; $('loot').style.setProperty('--p', Math.min(1, C.t / C.need));
+      if (C.t >= C.need) { stop(); net.event('gate', { s: 'opening' }); setGateState('opening'); }
+    }
+  }
+  // the gate itself
+  gate.t += rawDt;
+  if (gate.state === 'opening') { gate.k = Math.min(1, gate.t / GATE.lift); if (gate.k >= 1) setGateState('open'); }
+  else if (gate.state === 'closing') { gate.k = Math.max(0, 1 - gate.t / GATE.drop); if (gate.k <= 0) setGateState('shut'); }
+  else if (gate.state === 'open' && net.isHost() && gate.t >= GATE.stayOpen) {
+    // the host drops it, but never on someone standing in the gateway
+    const under = (x, z) => Math.abs(x) < 2.1 && Math.abs(z - W.spots.gate.z) < 0.7;
+    let blocked = under(me.x, me.z);
+    for (const r of net.remotes.values()) { const d = net.sample(r); if (d && under(d.x, d.z)) blocked = true; }
+    if (!blocked) { net.event('gate', { s: 'closing' }); setGateState('closing'); }
+  }
+  W.setGate(gate.k);
+}
+
 // ---------- melee: tap for a quick swing, hold for a heavy one ----------
 const ATK = { light: { dmg: 25, hitAt: 0.09, len: 0.44, noise: 6 }, heavy: { dmg: 50, hitAt: 0.15, len: 0.55, noise: 9 }, heavyHold: 0.35, reach: 2.4, arc: 0.85, overhead: 35 };
 // quick swings chain: right to left, a backhand left to right, then an overhead chop (keep the rhythm)
@@ -447,6 +488,13 @@ const flying = [];
 function use() {
   if (!me.alive || me.held) return;
   const near = (p, r = 2.6) => Math.hypot(me.x - p.x, me.z - p.z) < r;
+  // the outer gate: crank it open (either side; slower from outside)
+  if (gate.state === 'shut' && Math.hypot(me.x - W.spots.gate.x, me.z - W.spots.gate.z) < 2.4) {
+    if (me.clutch || me.atk) return;
+    me.crank = { t: 0, need: me.z < W.spots.gate.z ? GATE.crankOutside : GATE.crankInside, noiseT: 0 };
+    say(me.z < W.spots.gate.z ? 'Hauling at the gate from outside...' : 'Cranking the gate...', 1.5);
+    return;
+  }
   const c = caches.find((q) => !q.taken && near(q, 1.6));
   if (c) {
     if (me.food + me.supplies >= me.cap) { say('Your pack is full.'); return; }
@@ -699,6 +747,7 @@ function frame() {
   }
   me.hurtT = Math.max(0, me.hurtT - dt);
   lootStep(dt, moving);
+  gateStep(dt, rawDt, moving);
   if (me.clutch) {
     const c = me.clutch, v = shView[c.i];
     c.t += dt;
@@ -872,8 +921,8 @@ function frame() {
   if (stats) $('stats').textContent = `${me.name}${generation > 1 ? ' ' + roman(generation) : ''}\nhealth ${me.health | 0}  hunger ${me.hunger | 0}  sanity ${me.sanity | 0}\nfood ${me.food}  supplies ${me.supplies}  (cap ${me.cap})  stones ${me.stones}\ntown food store ${townFood | 0}`;
   // the air: lighter inside the walls, thickest on the bare outskirts, then the ordinary fog of the wild
   {
-    const z = me.z, town = Math.max(0, Math.min(1, (z - 0.5) / 3)), out = z <= 0.5 && z > -16 ? Math.min(1, (z + 16) / 4, (0.5 - z) / 2 + 0.3) : 0;
-    const far = 26 + town * 18 - out * 11, near = 2 + town * 3 - out * 1.5;
+    const z = me.z, town = Math.max(0, Math.min(1, (z - 0.5) / 3));
+    const far = 26 + town * 18, near = 2 + town * 3;
     scene.fog.far += (far - scene.fog.far) * Math.min(1, rawDt * 2); scene.fog.near += (near - scene.fog.near) * Math.min(1, rawDt * 2);
     fogCol.setHex(FOG).lerp(townFog, town); scene.fog.color.lerp(fogCol, Math.min(1, rawDt * 2)); scene.background.copy(scene.fog.color);
   }

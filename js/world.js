@@ -13,7 +13,9 @@
 import * as THREE from 'three';
 
 const BLOCK = 10, BLOCKS = 7;
-export const roadX = (z) => Math.sin(-z / 14) * 6 + Math.sin(-z / 5.5) * 1.2;   // the road winds
+export const PASSAGE = 6;   // m: the gatehouse passage runs from the town wall (z 0) out to the outer gate (z -6)
+// the road leaves the outer gate straight, then winds
+export const roadX = (z) => { const u = Math.max(0, -z - PASSAGE); return Math.sin(u / 14) * 6 + Math.sin(u / 5.5) * 1.2; };
 const OUTPOST = { x: roadX(-(BLOCKS * BLOCK + 6)), z: -(BLOCKS * BLOCK + 6), r: 7 };
 
 const label = (text) => {
@@ -46,7 +48,7 @@ export function buildWorld(scene) {
   yard.rotation.x = -Math.PI / 2; yard.position.set(0, 0.01, 11); scene.add(yard);
 
   // the road: a strip of darker segments following roadX, a block marker every 10 m
-  for (let z = 0; z > -BLOCKS * BLOCK; z -= 1) {
+  for (let z = -PASSAGE; z > -BLOCKS * BLOCK; z -= 1) {
     const seg = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 1.05), grey(0x5a5650));
     seg.rotation.x = -Math.PI / 2; seg.position.set(roadX(z - 0.5), 0.02, z - 0.5);
     seg.rotation.z = -Math.atan(roadX(z - 1) - roadX(z)); scene.add(seg);
@@ -59,7 +61,32 @@ export function buildWorld(scene) {
 
   // the gatehouse yard (town). The wall runs along z = 0 with the gate on the road.
   box(-9.5, 0, 0, 15, 4, 1, 0x7a7a74); box(9.5, 0, 0, 15, 4, 1, 0x7a7a74);
-  box(-2.4, 0, 0, 0.8, 6, 1.4, 0x6a6a64, true, 'Gatehouse'); box(2.4, 0, 0, 0.8, 6, 1.4, 0x6a6a64);
+  // the gatehouse: an airlock. A walled passage out from the town gate to an outer gate you crank open by hand.
+  // Inside it nothing out there can see you; the outer gate has a narrow spy slit at eye height.
+  box(-2.4, 0, -PASSAGE / 2, 0.8, 4.2, PASSAGE + 1.4, 0x6a6a64); box(2.4, 0, -PASSAGE / 2, 0.8, 4.2, PASSAGE + 1.4, 0x6a6a64);
+  box(0, 4.2, -PASSAGE / 2, 5.6, 0.5, PASSAGE + 1.4, 0x5e5e58, false);                       // roofed over
+  box(-2.4, 0, -PASSAGE - 0.3, 0.9, 5, 0.9, 0x5a5a54, false, 'Gatehouse'); box(2.4, 0, -PASSAGE - 0.3, 0.9, 5, 0.9, 0x5a5a54, false);
+  { const lamp = new THREE.PointLight(0xffc98a, 0.7, 7); lamp.position.set(0, 3.4, -PASSAGE / 2); scene.add(lamp);
+    const bulb = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.2, 0.15), new THREE.MeshBasicMaterial({ color: 0xffd9a0 })); bulb.position.copy(lamp.position); scene.add(bulb); }
+  const passFloor = new THREE.Mesh(new THREE.PlaneGeometry(4, PASSAGE), grey(0x5e5c56)); passFloor.rotation.x = -Math.PI / 2; passFloor.position.set(0, 0.015, -PASSAGE / 2); scene.add(passFloor);
+  // the outer gate: planks below and above a slit, lifted on chains; solid (and blocks every view) unless it's up
+  const gateMesh = new THREE.Group(); scene.add(gateMesh); gateMesh.position.set(0, 0, -PASSAGE);
+  { const wood = grey(0x4e4234), iron = grey(0x2e2e2c);
+    const lo = new THREE.Mesh(new THREE.BoxGeometry(4.0, 1.45, 0.25), wood); lo.position.y = 0.725; gateMesh.add(lo);
+    const hi = new THREE.Mesh(new THREE.BoxGeometry(4.0, 2.0, 0.25), wood); hi.position.y = 1.65 + 1.0; gateMesh.add(hi);
+    for (const y of [0.3, 1.2, 2.0, 3.3]) { const b = new THREE.Mesh(new THREE.BoxGeometry(4.04, 0.1, 0.29), iron); b.position.y = y; gateMesh.add(b); }
+    for (const x of [-1.4, 1.4]) { const c = new THREE.Mesh(new THREE.BoxGeometry(0.06, 1.2, 0.06), iron); c.position.set(x, 4.2, 0); gateMesh.add(c); } }
+  const gateBox = { x0: -2.0, x1: 2.0, z0: -PASSAGE - 0.15, z1: -PASSAGE + 0.15, h: 3.65 };
+  boxes.push(gateBox);
+  let gateUp = false;
+  // k: 0 shut .. 1 fully up. It stops people (and sight) until it's well up.
+  const setGate = (k) => {
+    gateMesh.position.y = k * 3.1;
+    const up = k > 0.65;
+    if (up && !gateUp) boxes.splice(boxes.indexOf(gateBox), 1);
+    if (!up && gateUp) boxes.push(gateBox);
+    gateUp = up;
+  };
   box(-17, 0, 11, 1, 4, 22, 0x7a7a74); box(17, 0, 11, 1, 4, 22, 0x7a7a74); box(0, 0, 22, 35, 4, 1, 0x7a7a74);
   box(0, 0, 11, 3, 2.2, 3, 0x8c7a5a, true, 'Food store');
   box(-11, 0, 8, 4, 3, 4, 0x7a8288, true, 'Shop');
@@ -77,7 +104,7 @@ export function buildWorld(scene) {
   const ol = label('Outpost'); ol.position.set(OUTPOST.x, 3, OUTPOST.z); scene.add(ol);
 
   // cover along the road: rocks, trees, a broken wall, to break its view and hide behind
-  const OUTSKIRTS = 16;
+  const OUTSKIRTS = PASSAGE + 9;   // a clearing in front of the outer gate
   let seed = 11;
   const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   for (let i = 0; i < 70; i++) {
@@ -95,9 +122,9 @@ export function buildWorld(scene) {
 
   const spots = {
     spawn: { x: 15, z: 3 }, shelter: { x: 15, z: 3 }, food: { x: 0, z: 11 }, shop: { x: -11, z: 8 },
-    plaque: { x: 11, z: 17 }, gate: { x: 0, z: 0 }, outpost: OUTPOST,
+    plaque: { x: 11, z: 17 }, gate: { x: 0, z: -PASSAGE }, outpost: OUTPOST,
   };
-  const isSafe = (x, z) => z > 0.5 || Math.hypot(x - OUTPOST.x, z - OUTPOST.z) < OUTPOST.r;
+  const isSafe = (x, z) => z > 0.5 || (Math.abs(x) < 2.0 && z > -PASSAGE + 0.15) || Math.hypot(x - OUTPOST.x, z - OUTPOST.z) < OUTPOST.r;
   const collide = (x, z, r) => {
     for (const b of boxes) {
       const cx = Math.max(b.x0, Math.min(b.x1, x)), cz = Math.max(b.z0, Math.min(b.z1, z));
@@ -187,5 +214,5 @@ export function buildWorld(scene) {
     return true;
   };
   const blockAt = (z) => (z > 0 ? 0 : Math.min(BLOCKS, Math.ceil(-z / BLOCK)));
-  return { isSafe, collide, canSee, path, boxes, spots, blockAt, bounds: { x0: -30, x1: 30, z0: -BLOCKS * BLOCK, z1: -0.9 } };   // z1: right up to the wall
+  return { isSafe, collide, canSee, path, boxes, spots, setGate, PASSAGE, blockAt, bounds: { x0: -30, x1: 30, z0: -BLOCKS * BLOCK, z1: -0.9 } };   // z1: right up to the wall
 }
