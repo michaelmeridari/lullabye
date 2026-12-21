@@ -27,13 +27,13 @@ export const RULES = {
   sightLit: 27,             // m: further if you carry a light
   lockSenses: 3, lockWindow: 6,   // sensing the same player this often within this many s locks on
   reach: 1.5,               // m: within this while hunting or locked, it grabs you
-  bump: 1.2,
-  radius: 0.5,
-  huntTime: 15,             // s: a hunt that gets nowhere (a wall in the way) turns into a search              // m: its body, for bumping into walls                // m: walking into it while it drifts makes it listen
+  bump: 1.2,                // m: walking into it while it drifts makes it listen
+  radius: 0.5,              // m: its body, for bumping into walls
+  huntTime: 15,             // s: a hunt that gets nowhere (a wall in the way) turns into a search
   grabTime: 2.2,            // s it holds you up before it eats you
-  rescueWindow: 2.0,
-  gateBuffer: 0,             // m: the gate itself is the line: anything after you can follow you right up to it
-  wanderBuffer: 18,          // m: when it wanders it keeps this far out, so it isn't loitering at the gate        // s into the lift in which a noise elsewhere makes it drop you
+  rescueWindow: 2.0,        // s into the lift in which a noise elsewhere makes it drop you
+  gateBuffer: 0,            // m: the gate itself is the line: anything after you can follow you right up to it
+  wanderBuffer: 22,         // m: when it wanders it keeps this far out, so it isn't loitering at the gate
 };
 
 // how far each kind of noise carries (m)

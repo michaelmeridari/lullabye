@@ -13,7 +13,7 @@
 import * as THREE from 'three';
 
 const BLOCK = 10, BLOCKS = 7;
-export const PASSAGE = 6;   // m: the gatehouse passage runs from the town wall (z 0) out to the outer gate (z -6)
+export const PASSAGE = 10;  // m: the gatehouse passage runs from the town wall (z 0) out to the outer gate (z -10)
 // the road leaves the outer gate straight, then winds
 export const roadX = (z) => { const u = Math.max(0, -z - PASSAGE); return Math.sin(u / 14) * 6 + Math.sin(u / 5.5) * 1.2; };
 const OUTPOST = { x: roadX(-(BLOCKS * BLOCK + 6)), z: -(BLOCKS * BLOCK + 6), r: 7 };
@@ -66,8 +66,10 @@ export function buildWorld(scene) {
   box(-2.4, 0, -PASSAGE / 2, 0.8, 4.2, PASSAGE + 1.4, 0x6a6a64); box(2.4, 0, -PASSAGE / 2, 0.8, 4.2, PASSAGE + 1.4, 0x6a6a64);
   box(0, 4.2, -PASSAGE / 2, 5.6, 0.5, PASSAGE + 1.4, 0x5e5e58, false);                       // roofed over
   box(-2.4, 0, -PASSAGE - 0.3, 0.9, 5, 0.9, 0x5a5a54, false, 'Gatehouse'); box(2.4, 0, -PASSAGE - 0.3, 0.9, 5, 0.9, 0x5a5a54, false);
-  { const lamp = new THREE.PointLight(0xffc98a, 0.7, 7); lamp.position.set(0, 3.4, -PASSAGE / 2); scene.add(lamp);
-    const bulb = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.2, 0.15), new THREE.MeshBasicMaterial({ color: 0xffd9a0 })); bulb.position.copy(lamp.position); scene.add(bulb); }
+  for (const lz of [-PASSAGE * 0.28, -PASSAGE * 0.72]) {     // two lamps down the passage
+    const lamp = new THREE.PointLight(0xffc98a, 0.6, 6.5); lamp.position.set(0, 3.4, lz); scene.add(lamp);
+    const bulb = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.2, 0.15), new THREE.MeshBasicMaterial({ color: 0xffd9a0 })); bulb.position.copy(lamp.position); scene.add(bulb);
+  }
   const passFloor = new THREE.Mesh(new THREE.PlaneGeometry(4, PASSAGE), grey(0x5e5c56)); passFloor.rotation.x = -Math.PI / 2; passFloor.position.set(0, 0.015, -PASSAGE / 2); scene.add(passFloor);
   // the outer gate: planks below and above a slit, lifted on chains; solid (and blocks every view) unless it's up
   const gateMesh = new THREE.Group(); scene.add(gateMesh); gateMesh.position.set(0, 0, -PASSAGE);

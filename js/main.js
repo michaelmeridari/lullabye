@@ -84,7 +84,7 @@ try { Object.assign(enabled, JSON.parse(localStorage.getItem('ly.mods') || '{}')
 $('m-lullaby').checked = enabled.lullaby; $('m-shambler').checked = enabled.shambler;
 
 // ---------- shamblers: packs of three to five that roam the wild, moaning as they go ----------
-const PACKS = [[-16, 3], [-30, 4], [-45, 4], [-60, 5]].map(([z, n], i) => ({ P: createPack(roadX(z) + (i % 2 ? 7 : -7), z), n }));
+const PACKS = [[-22, 3], [-30, 4], [-45, 4], [-60, 5]].map(([z, n], i) => ({ P: createPack(roadX(z) + (i % 2 ? 7 : -7), z), n }));
 const SHS = [];
 PACKS.forEach(({ P, n }, pi) => { for (let k = 0; k < n; k++) { const a = k * 2.4; SHS.push(createShambler(P.x + Math.cos(a) * 1.6, P.z + Math.sin(a) * 1.6, pi)); } });
 SHS.forEach((S, i) => { S.grabber = i % 3 === 1; });   // about a third of them grab
