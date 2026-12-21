@@ -357,8 +357,8 @@ const GATE = { raiseInside: 2.0, raiseOutside: 3.5, lower: 1.0, lift: 0.7, drop:
 const gate = { state: 'shut', k: 0, t: 0 };
 const inner = { open: false, k: 0, t: 0 };
 const gateOutside = () => ({ x: W.spots.gate.x, z: W.spots.gate.z - 0.6 });
-const underGate = (x, z) => Math.abs(x) < 0.8 && Math.abs(z - W.spots.gate.z) < 0.6;
-const inDoorway = (x, z) => Math.abs(x) < 0.8 && Math.abs(z - W.door.z) < 0.6;
+const underGate = (x, z) => Math.abs(x) < 1.0 && Math.abs(z - W.spots.gate.z) < 0.6;
+const inDoorway = (x, z) => Math.abs(x) < 1.0 && Math.abs(z - W.door.z) < 0.6;
 function setGateState(s) {
   if (gate.state === s) return;
   gate.state = s; gate.t = 0;
@@ -378,19 +378,19 @@ function useGatehouse() {
   if (atWinch) {
     if (me.clutch || me.atk) return true;
     if (gate.state === 'shut') {
-      if (inner.open || inner.k > 0.05) { say('The town door is open. Shut it first: both can\'t be open at once.', 2.5); return true; }
+      if (inner.open || inner.k > 0.05) { say('The town gate is open. Let it shut first: both can\'t be open at once.', 2.5); return true; }
       me.crank = { t: 0, need: atWinch === 'outside' ? GATE.raiseOutside : GATE.raiseInside, noiseT: 0, dir: 'up' };
-      say(atWinch === 'outside' ? 'Hauling the gate up from outside...' : 'Winding the gate up...', 1.5);
+      say(atWinch === 'outside' ? 'Hauling the gate open from outside...' : 'Winding the gate open...', 1.5);
     } else if (gate.state === 'open') {
       me.crank = { t: 0, need: GATE.lower, noiseT: 0, dir: 'down' };
-      say('Letting the gate down...', 1.2);
+      say('Winding the gate shut...', 1.2);
     }
     return true;
   }
-  if (near(W.door, 1.6)) {
+  if (near(W.door, 2.2)) {
     if (inner.open) return true;
-    if (gate.state !== 'shut') { say('The outer gate is up. The door won\'t open until it\'s down.', 2.5); return true; }
-    if (passageOccupied()) { say('The door won\'t open with them in here.', 2.5); return true; }
+    if (gate.state !== 'shut') { say('The outer gate is open. The town gate won\'t open until it\'s shut.', 2.5); return true; }
+    if (passageOccupied()) { say('The town gate won\'t open with them in here.', 2.5); return true; }
     net.event('door', { open: true }); setDoor(true);
     return true;
   }

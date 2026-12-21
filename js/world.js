@@ -63,11 +63,9 @@ export function buildWorld(scene) {
   box(-9.5, 0, 0, 15, 4, 1, 0x7a7a74); box(9.5, 0, 0, 15, 4, 1, 0x7a7a74);
   // the gatehouse: an airlock. A walled passage two people wide, out from a one-person town door to a one-person
   // outer gate, each worked by hand. Inside it nothing out there can see you; the outer gate has a spy slit.
-  const PW = 1.0, DW = 0.55;                                   // half-widths: the passage (2 m), the gate and door (1.1 m)
+  const PW = 1.0;                                              // half-width: the passage and its gates are 2 m wide
   box(-PW - 0.5, 0, -PASSAGE / 2, 1.0, 4.2, PASSAGE + 1.4, 0x6a6a64); box(PW + 0.5, 0, -PASSAGE / 2, 1.0, 4.2, PASSAGE + 1.4, 0x6a6a64);
   box(0, 4.2, -PASSAGE / 2, PW * 2 + 2, 0.5, PASSAGE + 1.4, 0x5e5e58, false);                 // roofed over
-  // the narrowing at each end: the gate and the door are only one person wide
-  for (const zEnd of [-PASSAGE, 0]) for (const s of [-1, 1]) box(s * (DW + (PW - DW) / 2), 0, zEnd, PW - DW, 4.2, 0.7, 0x62625c);
   box(-PW - 0.6, 0, -PASSAGE - 0.45, 1.2, 5, 0.9, 0x5a5a54, false, 'Gatehouse'); box(PW + 0.6, 0, -PASSAGE - 0.45, 1.2, 5, 0.9, 0x5a5a54, false);
   for (const lz of [-PASSAGE * 0.28, -PASSAGE * 0.72]) {     // two lamps down the passage
     const lamp = new THREE.PointLight(0xffc98a, 0.6, 6.5); lamp.position.set(0, 3.4, lz); scene.add(lamp);
@@ -82,27 +80,33 @@ export function buildWorld(scene) {
     return g;
   };
   const winchIn = winch(PW - 0.12, -PASSAGE + 0.75, 0), winchOut = winch(PW + 0.6, -PASSAGE - 1.0, Math.PI);
-  // the outer gate: planks below and above a slit, lifted on chains; solid (and blocks every view) unless it's up
-  const gateMesh = new THREE.Group(); scene.add(gateMesh); gateMesh.position.set(0, 0, -PASSAGE);
-  { const wood = grey(0x4e4234), iron = grey(0x2e2e2c), gw = DW * 2;
-    const lo = new THREE.Mesh(new THREE.BoxGeometry(gw, 1.45, 0.25), wood); lo.position.y = 0.725; gateMesh.add(lo);
-    const hi = new THREE.Mesh(new THREE.BoxGeometry(gw, 2.0, 0.25), wood); hi.position.y = 1.65 + 1.0; gateMesh.add(hi);
-    for (const y of [0.3, 1.2, 2.0, 3.3]) { const b = new THREE.Mesh(new THREE.BoxGeometry(gw + 0.04, 0.1, 0.29), iron); b.position.y = y; gateMesh.add(b); }
-    for (const x of [-DW * 0.7, DW * 0.7]) { const c = new THREE.Mesh(new THREE.BoxGeometry(0.06, 1.2, 0.06), iron); c.position.set(x, 4.2, 0); gateMesh.add(c); } }
-  const gateBox = { x0: -DW, x1: DW, z0: -PASSAGE - 0.15, z1: -PASSAGE + 0.15, h: 3.65 };
+  // a pair of gate leaves that part in the middle and slide into the side walls (the outer pair has a spy slit)
+  const leaves = (z, slit, colour) => {
+    const pair = [];
+    for (const s of [-1, 1]) {
+      const g = new THREE.Group(); g.position.set(s * PW / 2, 0, z); scene.add(g);
+      const wood = grey(colour), iron = grey(0x2e2e2c), lw = PW;
+      if (slit) {
+        const lo = new THREE.Mesh(new THREE.BoxGeometry(lw, 1.45, 0.22), wood); lo.position.y = 0.725; g.add(lo);
+        const hi = new THREE.Mesh(new THREE.BoxGeometry(lw, 2.0, 0.22), wood); hi.position.y = 2.65; g.add(hi);
+      } else { const d = new THREE.Mesh(new THREE.BoxGeometry(lw, 3.65, 0.22), wood); d.position.y = 1.825; g.add(d); }
+      for (const y of [0.3, 1.2, 2.2, 3.3]) { const b = new THREE.Mesh(new THREE.BoxGeometry(lw + 0.02, 0.1, 0.26), iron); b.position.y = y; g.add(b); }
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.08, 3.65, 0.27), iron); post.position.set(-s * (lw / 2 - 0.04), 1.825, 0); g.add(post);   // the meeting edge
+      pair.push({ g, s });
+    }
+    return (k) => { for (const { g, s } of pair) g.position.x = s * (PW / 2 + k * PW * 0.92); };   // k 0 shut .. 1 slid into the walls
+  };
+  const slideGate = leaves(-PASSAGE, true, 0x4e4234), slideInner = leaves(-0.1, false, 0x56483a);
+  const gateBox = { x0: -PW, x1: PW, z0: -PASSAGE - 0.15, z1: -PASSAGE + 0.15, h: 3.65 };
   boxes.push(gateBox);
   let gateUp = false;
-  // the town door: it swings shut by itself, and only opens while the outer gate is down and nothing's in the passage
-  const innerMesh = new THREE.Group(); scene.add(innerMesh); innerMesh.position.set(DW, 0, -0.1);   // hinged on the right
-  { const wood = grey(0x56483a), iron = grey(0x2e2e2c);
-    const d = new THREE.Mesh(new THREE.BoxGeometry(DW * 2, 2.6, 0.12), wood); d.position.set(-DW, 1.3, 0); innerMesh.add(d);
-    for (const y of [0.4, 1.3, 2.2]) { const b = new THREE.Mesh(new THREE.BoxGeometry(DW * 2 + 0.02, 0.08, 0.16), iron); b.position.set(-DW, y, 0); innerMesh.add(b); }
-    box(0, 2.6, 0, DW * 2, 1.6, 0.7, 0x62625c); }                                              // the wall over the door
-  const innerBox = { x0: -DW, x1: DW, z0: -0.2, z1: 0.05, h: 2.6 };
+  // the town gate: the same sliding pair (no slit); it slides shut by itself, and only opens while the outer gate is
+  // down and nothing's in the passage
+  const innerBox = { x0: -PW, x1: PW, z0: -0.25, z1: 0.05, h: 3.65 };
   boxes.push(innerBox);
   let innerShut = true;
-  const setInner = (k) => {               // k: 0 shut .. 1 open (swings into the passage)
-    innerMesh.rotation.y = -k * 1.6;
+  const setInner = (k) => {               // k: 0 shut .. 1 open (slid apart)
+    slideInner(k);
     const shut = k < 0.6;
     if (shut && !innerShut) boxes.push(innerBox);
     if (!shut && innerShut) boxes.splice(boxes.indexOf(innerBox), 1);
@@ -110,7 +114,7 @@ export function buildWorld(scene) {
   };
   // k: 0 shut .. 1 fully up. It stops people (and sight) until it's well up.
   const setGate = (k) => {
-    gateMesh.position.y = k * 3.1;
+    slideGate(k);
     const up = k > 0.65;
     if (up && !gateUp) boxes.splice(boxes.indexOf(gateBox), 1);
     if (!up && gateUp) boxes.push(gateBox);
