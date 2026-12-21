@@ -27,8 +27,8 @@ scene.background = new THREE.Color(FOG);
 scene.fog = new THREE.Fog(FOG, 2, 26);
 const townFog = new THREE.Color(0x646a62), fogCol = new THREE.Color();
 const camera = new THREE.PerspectiveCamera(62, 1, 0.05, 80);
-scene.add(new THREE.HemisphereLight(0x9aa39a, 0x1e1c18, 0.75));
-const sun = new THREE.DirectionalLight(0xb8bfb4, 0.25); sun.position.set(-3, 8, 4); scene.add(sun);
+{ const hl = new THREE.HemisphereLight(0x9aa39a, 0x1e1c18, 0.75); hl.layers.enableAll(); scene.add(hl); }
+const sun = new THREE.DirectionalLight(0xb8bfb4, 0.25); sun.position.set(-3, 8, 4); sun.layers.enableAll(); scene.add(sun);
 const resize = () => { const ih = 240; renderer.setSize(Math.round(ih * innerWidth / innerHeight), ih, false); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); };
 addEventListener('resize', resize); resize();
 
@@ -357,6 +357,7 @@ const GATE = { townWind: 1.2, raiseInside: 2.0, raiseOutside: 3.5, lower: 1.0, l
 const gate = { state: 'shut', k: 0, t: 0 };
 const inner = { open: false, k: 0, t: 0 };
 const gateOutside = () => ({ x: W.spots.gate.x, z: W.spots.gate.z - 0.6 });
+const someoneUnder = (test) => test(me.x, me.z) || [...net.remotes.values()].some((r) => { const d = net.sample(r); return d && test(d.x, d.z); });
 const underGate = (x, z) => Math.abs(x) < 1.0 && Math.abs(z - W.spots.gate.z) < 0.6;
 const inDoorway = (x, z) => Math.abs(x) < 1.0 && Math.abs(z - W.door.z) < 0.6;
 function setGateState(s) {
@@ -374,46 +375,49 @@ const passageOccupied = () => shView.some((v) => v.mode !== 'dead' && v.mode !==
 // F at a winch or at the door: returns true if it did something
 function useGatehouse() {
   const near = (p, r) => Math.hypot(me.x - p.x, me.z - p.z) < r;
-  const atWinch = near(W.winches.inside, 1.3) ? 'inside' : near(W.winches.outside, 1.4) ? 'outside' : null;
-  if (atWinch) {
-    if (me.clutch || me.atk) return true;
+  const which = ['inside', 'outside', 'townIn', 'townOut'].find((n) => near(W.winches[n], 1.35));
+  if (!which) return false;
+  if (me.clutch || me.atk) return true;
+  if (which === 'inside' || which === 'outside') {
     if (gate.state === 'shut') {
-      if (inner.open || inner.k > 0.05) { say('The town gate is open. Let it shut first: both can\'t be open at once.', 2.5); return true; }
-      me.crank = { t: 0, need: atWinch === 'outside' ? GATE.raiseOutside : GATE.raiseInside, noiseT: 0, dir: 'up' };
-      say(atWinch === 'outside' ? 'Hauling the gate open from outside...' : 'Winding the gate open...', 1.5);
+      if (inner.open || inner.k > 0.05) { say('The town gate is open. Wind it shut first: both can\'t be open at once.', 2.5); return true; }
+      me.crank = { t: 0, need: which === 'outside' ? GATE.raiseOutside : GATE.raiseInside, noiseT: 0, dir: 'up', winch: which };
+      say(which === 'outside' ? 'Hauling the gate open from outside...' : 'Winding the gate open...', 1.5);
     } else if (gate.state === 'open') {
-      me.crank = { t: 0, need: GATE.lower, noiseT: 0, dir: 'down' };
+      me.crank = { t: 0, need: GATE.lower, noiseT: 0, dir: 'down', winch: which };
       say('Winding the gate shut...', 1.2);
     }
     return true;
   }
-  // the town gate's winches: wind it open; it slides shut again by itself
-  if (near(W.winches.townIn, 1.3) || near(W.winches.townOut, 1.4)) {
-    if (me.clutch || me.atk || inner.open) return true;
+  // the town gate: wound open, and wound shut again (it stays where you leave it)
+  if (!inner.open) {
     if (gate.state !== 'shut') { say('The outer gate is open. The town gate won\'t open until it\'s shut.', 2.5); return true; }
     if (passageOccupied()) { say('The town gate won\'t open with them in here.', 2.5); return true; }
-    me.crank = { t: 0, need: GATE.townWind, noiseT: 99, dir: 'town' };
+    me.crank = { t: 0, need: GATE.townWind, noiseT: 99, dir: 'townOpen', winch: which };
     say('Winding the town gate open...', 1.2);
-    return true;
+  } else {
+    me.crank = { t: 0, need: GATE.townWind, noiseT: 99, dir: 'townShut', winch: which };
+    say('Winding the town gate shut...', 1.2);
   }
-  return false;
+  return true;
 }
 function gateStep(dt, rawDt, moving) {
   // winding (anyone)
   const C = me.crank;
   if (C) {
     const stop = (msg) => { me.crank = null; $('loot').style.opacity = '0'; if (msg) say(msg, 1.2); };
-    if ((C.dir === 'up' && gate.state !== 'shut') || (C.dir === 'down' && gate.state !== 'open') || (C.dir === 'town' && (inner.open || gate.state !== 'shut' || passageOccupied()))) stop();
+    if ((C.dir === 'up' && gate.state !== 'shut') || (C.dir === 'down' && gate.state !== 'open') || (C.dir === 'townOpen' && (inner.open || gate.state !== 'shut' || passageOccupied())) || (C.dir === 'townShut' && !inner.open)) stop();
     else if (!keys.has('f')) stop();
     else if (moving || me.atk || me.clutch || me.held || !me.alive || me.hurtT > 0.2) stop('Interrupted.');
-    else if (C.dir === 'down' && (underGate(me.x, me.z) || [...net.remotes.values()].some((r) => { const d = net.sample(r); return d && underGate(d.x, d.z); }))) { $('loot').style.setProperty('--p', 0); }
+    else if ((C.dir === 'down' && someoneUnder(underGate)) || (C.dir === 'townShut' && someoneUnder(inDoorway))) { $('loot').style.setProperty('--p', 0); }
     else {
       C.t += dt; C.noiseT -= dt;
+      W.spinWinch(C.winch, dt * (C.dir === 'down' || C.dir === 'townShut' ? -5 : 4));   // the wheel turns while you wind
       if (C.noiseT <= 0 && C.dir === 'up') { C.noiseT = 0.6; const o = gateOutside(); makeNoise(o.x, o.z, GATE.noise); if (!A.play('gate-winch', 0.5, { x: o.x, y: 2, z: o.z })) A.fx('block', 0.5); }
       $('loot').style.opacity = '1'; $('loot').style.setProperty('--p', Math.min(1, C.t / C.need));
       if (C.t >= C.need) {
         stop();
-        if (C.dir === 'town') { net.event('door', { open: true }); setDoor(true); }
+        if (C.dir === 'townOpen' || C.dir === 'townShut') { const open = C.dir === 'townOpen'; net.event('door', { open }); setDoor(open); }
         else { const s = C.dir === 'up' ? 'opening' : 'closing'; net.event('gate', { s }); setGateState(s); }
       }
     }
@@ -423,13 +427,7 @@ function gateStep(dt, rawDt, moving) {
   if (gate.state === 'opening') { gate.k = Math.min(1, gate.t / GATE.lift); if (gate.k >= 1) setGateState('open'); }
   else if (gate.state === 'closing') { gate.k = Math.max(0, 1 - gate.t / GATE.drop); if (gate.k <= 0) setGateState('shut'); }
   W.setGate(gate.k);
-  // the town door swings shut by itself (the host decides, never on anyone in the doorway)
   inner.t += rawDt;
-  if (inner.open && net.isHost() && (inner.t >= GATE.doorOpen || gate.state !== 'shut')) {
-    let blocked = inDoorway(me.x, me.z);
-    for (const r of net.remotes.values()) { const d = net.sample(r); if (d && inDoorway(d.x, d.z)) blocked = true; }
-    if (!blocked) { net.event('door', { open: false }); setDoor(false); }
-  }
   inner.k += ((inner.open ? 1 : 0) - inner.k) * Math.min(1, rawDt * (inner.open ? 4 : 6));
   W.setInner(inner.k);
 }
@@ -590,7 +588,7 @@ function setWeapon(w) {
     edge.position.set(-0.2, 0, 0); axeHead.add(edge);
     const spike = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.05, 0.03), new THREE.MeshLambertMaterial({ color: 0x8a2018 }));
     spike.position.set(0.06, 0, 0); axeHead.add(spike);
-    axeHead.position.y = 0.33; pipe.add(axeHead);
+    axeHead.position.y = 0.33; pipe.add(axeHead); onWeaponLayer(axeHead);
     pipe.material.color.setHex(0x6a5038);                // a wooden haft
   } else pipe.material.color.setHex(0x5e5a54);
 }
@@ -598,6 +596,7 @@ function setWeapon(w) {
 // ---------- the weapon in your hands: a length of pipe ----------
 scene.add(camera);
 const weapon = new THREE.Group(); camera.add(weapon);
+const onWeaponLayer = (o) => o.traverse((c) => c.layers.set(1));
 let pipe = null;
 const smears = [], smearMat = new THREE.MeshLambertMaterial({ color: 0x3d0a07 });
 // each hit leaves a smear on the business end of the pipe; old ones give way to new
@@ -606,7 +605,7 @@ function bloodyPipe(heavy) {
     const m = new THREE.Mesh(new THREE.BoxGeometry(0.03 + Math.random() * 0.03, 0.04 + Math.random() * 0.08, 0.012), smearMat);
     const a = Math.random() * Math.PI * 2;
     m.position.set(Math.cos(a) * 0.027, 0.1 + Math.random() * 0.26, Math.sin(a) * 0.027); m.rotation.y = -a + Math.PI / 2;
-    m.userData.born = performance.now() / 1000; pipe.add(m); smears.push(m);
+    m.userData.born = performance.now() / 1000; pipe.add(m); onWeaponLayer(m); smears.push(m);
     if (smears.length > 14) pipe.remove(smears.shift());
   }
 }
@@ -619,6 +618,7 @@ function bloodyPipe(heavy) {
   hand.position.y = -0.03; weapon.add(hand);
 }
 weapon.position.set(0.32, -0.32, -0.55);
+onWeaponLayer(weapon);
 const W0 = { x: 0.36, y: -0.36, z: -0.55, rx: -0.5, ry: 0, rz: 0.3 };   // resting: held up, end tilted in to the left
 const wpn = { ...W0 };
 const L0 = (a, b, k) => a + (b - a) * Math.min(1, k);
@@ -985,7 +985,12 @@ function frame() {
     scene.fog.far += (far - scene.fog.far) * Math.min(1, rawDt * 2); scene.fog.near += (near - scene.fog.near) * Math.min(1, rawDt * 2);
     fogCol.setHex(FOG).lerp(townFog, town); scene.fog.color.lerp(fogCol, Math.min(1, rawDt * 2)); scene.background.copy(scene.fog.color);
   }
-  renderer.render(scene, camera);
+  renderer.autoClear = false; renderer.clear();
+  camera.layers.set(0); renderer.render(scene, camera);
+  // the weapon, drawn over the world so it never goes into a wall (without the background, which would wipe the frame)
+  const bg = scene.background; scene.background = null;
+  renderer.clearDepth(); camera.layers.set(1); renderer.render(scene, camera);
+  scene.background = bg; camera.layers.set(0);
 }
 frame();
 

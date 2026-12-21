@@ -72,15 +72,28 @@ export function buildWorld(scene) {
     const bulb = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.2, 0.15), new THREE.MeshBasicMaterial({ color: 0xffd9a0 })); bulb.position.copy(lamp.position); scene.add(bulb);
   }
   const passFloor = new THREE.Mesh(new THREE.PlaneGeometry(PW * 2, PASSAGE), grey(0x5e5c56)); passFloor.rotation.x = -Math.PI / 2; passFloor.position.set(0, 0.015, -PASSAGE / 2); scene.add(passFloor);
-  // winches: a drum and handle on the wall either side of the outer gate (inside and out)
-  const winch = (x, z, face) => {
-    const g = new THREE.Group(); g.position.set(x, 1.1, z); g.rotation.y = face; scene.add(g);
-    const drum = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.36, 8), grey(0x3a3632)); drum.rotation.z = Math.PI / 2; g.add(drum);
-    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.4, 0.05), grey(0x2e2e2c)); arm.position.set(0.22, 0.16, 0); g.add(arm);
-    return g;
+  // winches: a drum set into the wall with its round face towards you, and a spoked wheel on that face that
+  // turns while someone winds it. Two per gate (either side). fx, fz: the way the face points, out from the wall.
+  const winchSpokes = {};
+  const winch = (name, x, z, fx, fz) => {
+    const g = new THREE.Group(); g.position.set(x, 1.15, z); g.rotation.y = Math.atan2(fx, fz); scene.add(g);
+    const iron = grey(0x2e2e2c), dark = grey(0x3a3632);
+    const drum = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.22, 10), dark); drum.rotation.x = Math.PI / 2; drum.position.z = 0.11; g.add(drum);
+    const plate = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.55, 0.04), iron); plate.position.z = 0.0; g.add(plate);   // bolted to the wall
+    const wheel = new THREE.Group(); wheel.position.z = 0.25; g.add(wheel);
+    const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.06, 8), iron); hub.rotation.x = Math.PI / 2; wheel.add(hub);
+    for (let i = 0; i < 6; i++) {
+      const arm = new THREE.Group(); arm.rotation.z = i / 6 * Math.PI * 2; wheel.add(arm);
+      const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.3, 0.035), iron); spoke.position.y = 0.15; arm.add(spoke);
+      const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.1, 6), grey(0x5a4a36)); grip.rotation.x = Math.PI / 2; grip.position.set(0, 0.3, 0.04); arm.add(grip);
+    }
+    winchSpokes[name] = wheel;
   };
-  winch(PW - 0.12, -PASSAGE + 0.75, 0); winch(PW + 0.6, -PASSAGE - 1.0, Math.PI);   // the outer gate's, inside and out
-  winch(PW - 0.12, -0.9, 0); winch(PW + 0.6, 0.62, Math.PI);                         // the town gate's, in the passage and in town
+  winch('inside', PW - 0.02, -PASSAGE + 0.75, -1, 0);      // the outer gate's, on the passage wall
+  winch('outside', PW + 0.6, -PASSAGE - 0.9, 0, -1);       // and on the gatehouse front, facing the wild
+  winch('townIn', PW - 0.02, -0.9, -1, 0);                 // the town gate's, on the passage wall
+  winch('townOut', PW + 0.6, 0.5, 0, 1);                   // and on the town side of the wall
+  const spinWinch = (name, a) => { if (winchSpokes[name]) winchSpokes[name].rotation.z += a; };
   // a beam over each pair of gates, so there's no gap above them
   for (const zEnd of [-PASSAGE, -0.1]) box(0, 3.6, zEnd, PW * 2, 0.6, 0.5, 0x4a4640, false);
   // a pair of gate leaves that part in the middle and slide into the side walls (the outer pair has a spy slit)
@@ -253,6 +266,6 @@ export function buildWorld(scene) {
     return true;
   };
   const blockAt = (z) => (z > 0 ? 0 : Math.min(BLOCKS, Math.ceil(-z / BLOCK)));
-  return { isSafe, isSafeLullaby, inPassage, collide, canSee, path, boxes, spots, setGate, setInner, PASSAGE,
-    winches: { inside: { x: 0.6, z: -PASSAGE + 0.75 }, outside: { x: 1.6, z: -PASSAGE - 1.0 }, townIn: { x: 0.6, z: -0.9 }, townOut: { x: 1.6, z: 0.9 } }, door: { x: 0, z: -0.1 }, blockAt, bounds: { x0: -30, x1: 30, z0: -BLOCKS * BLOCK, z1: -0.9 } };   // z1: right up to the wall
+  return { isSafe, isSafeLullaby, inPassage, collide, canSee, path, boxes, spots, setGate, setInner, spinWinch, PASSAGE,
+    winches: { inside: { x: 0.55, z: -PASSAGE + 0.75 }, outside: { x: 1.6, z: -PASSAGE - 1.35 }, townIn: { x: 0.55, z: -0.9 }, townOut: { x: 1.6, z: 0.95 } }, door: { x: 0, z: -0.1 }, blockAt, bounds: { x0: -30, x1: 30, z0: -BLOCKS * BLOCK, z1: -0.9 } };   // z1: right up to the wall
 }
