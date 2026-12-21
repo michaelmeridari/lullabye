@@ -13,7 +13,8 @@ const face = ({ skin, hair, dead = false, stubble = 0, seed = 1 }) => paint(64, 
   const r = rng(seed * 13 + 1), f = (c, x, y, w, h) => { g.fillStyle = c; g.fillRect(x, y, w, h); };
   f('rgba(0,0,0,0.28)', 0, 48, 64, 16); f('rgba(0,0,0,0.16)', 21, 32, 3, 14); f('rgba(0,0,0,0.16)', 40, 32, 3, 14);      // under the jaw, the cheeks
   const sock = dead ? 'rgba(24,14,14,0.85)' : 'rgba(44,24,18,0.5)';
-  f(sock, 24, 25, 7, dead ? 7 : 5); f(sock, 33, 25, 7, dead ? 7 : 5);
+  if (dead) for (const x of [25, 34]) { f('rgba(40,28,30,0.45)', x - 2, 23, 9, 11); f(sock, x + 1, 24, 3, 9); f(sock, x, 26, 5, 5); }      // sunk, ringed
+  else { f(sock, 24, 25, 7, 5); f(sock, 33, 25, 7, 5); }
   if (!dead) { f('#cfc8b8', 25, 27, 5, 2); f('#cfc8b8', 34, 27, 5, 2); f('#15110e', 27, 27, 2, 2); f('#15110e', 36, 27, 2, 2); f(hair, 24, 23, 7, 1); f(hair, 33, 23, 7, 1); }
   f('rgba(255,235,210,0.14)', 31, 24, 2, 10); f('rgba(0,0,0,0.35)', 30, 35, 4, 2);                                      // the nose
   if (dead) { f('#0a0404', 27, 40, 10, 8); f('#6a6048', 28, 40, 2, 2); f('#6a6048', 33, 40, 2, 2); f('rgba(70,10,8,0.85)', 26, 47, 12, 9); f('rgba(70,10,8,0.6)', 29, 56, 5, 8); for (let i = 0; i < 26; i++) f('rgba(40,30,34,0.35)', r() * 64 | 0, r() * 60 | 0, 1, 2 + r() * 5 | 0); }
@@ -128,8 +129,8 @@ export function dressWorker(model, kind = 'helmet', seed = 1) {
       set(loft(HEAD.map(([y, a, b, c, d]) => [y - 0.17, a * 1.03, b * 1.02, c, d])), headM);
       if (kind === 'helmet') { const m = M(paint(32, 32, mottled(0xa87a34, { seed: 6, amt: 0.4 }), (c) => { c.fillStyle = 'rgba(20,16,12,0.8)'; c.fillRect(18, 4, 1, 14); c.fillRect(19, 12, 4, 1); })); add(o, loft([[0.055, 0.142, 0.17, 0, 0.022], [0.07, 0.118, 0.135], [0.14, 0.108, 0.124], [0.18, 0.05, 0.06]], { box: 0.9 }), m).rotation.z = 0.12; }
       if (kind === 'mask') { const rub = M(cloth(0x23231f, null, 44)); add(o, loft([[-0.12, 0.07, 0.105, 0, 0.012], [-0.02, 0.1, 0.124, 0, 0.012], [0.08, 0.104, 0.126, 0, 0.005], [0.16, 0.05, 0.06]]), rub); const can = add(o, new THREE.CylinderGeometry(0.036, 0.036, 0.09, 7), mat({ color: 0x4a4c3e })); can.rotation.x = Math.PI / 2 - 0.3; can.position.set(0, -0.085, 0.145); for (const s of [-1, 1]) { const e = add(o, new THREE.CylinderGeometry(0.028, 0.028, 0.02, 7), new THREE.MeshBasicMaterial({ color: 0x6f745c })); e.rotation.x = Math.PI / 2; e.position.set(s * 0.045, 0.012, 0.13); } }
-    } else if (is(0.18, 0.06)) { if (kind === 'mask') o.visible = false; else set(loft([[-0.035, 0.05, 0.05, 0, 0.018], [0.02, 0.062, 0.062, 0, 0.012]], { sides: 6 }), skin); }
-    else if (is(0.035, 0.025)) { if (kind === 'mask') o.visible = false; o.scale.set(0.5, 0.7, 1); o.position.z = 0.142; }
+    } else if (is(0.18, 0.06)) o.visible = false;                                  // (the rig's jaw: the mouth's painted now, and it poked through the chest)
+    else if (is(0.035, 0.025)) { if (kind === 'mask') o.visible = false; o.scale.set(0.45, 0.6, 1); o.position.set(Math.sign(o.position.x) * 0.038, 0.176, 0.144); }
     else if (is(0.1, 0.32)) set(loft([[-0.16, 0.046, 0.052], [0.05, 0.06, 0.066], [0.13, 0.062, 0.07], [0.18, 0.04, 0.05]], { sides: 6 }), sleeve);
     else if (is(0.085, 0.3)) set(loft([[-0.15, 0.03, 0.034], [0.04, 0.044, 0.048], [0.16, 0.044, 0.05]], { sides: 6 }), kind === 'mask' ? sleeve : skin);
     else if (is(0.1, 0.14)) { set(loft([[-0.1, 0.02, 0.012, 0, 0.02], [-0.03, 0.044, 0.018], [0.06, 0.03, 0.026]], { sides: 6 }), skin); for (let k = -1; k <= 1; k++) { const f = add(o, loft([[-0.19, 0.006, 0.006, k * 0.034, 0.05], [-0.12, 0.009, 0.009, k * 0.03, 0.03], [-0.07, 0.011, 0.01, k * 0.022, 0.01]], { sides: 4 }), skin); f.rotation.z = k * 0.06; } }
