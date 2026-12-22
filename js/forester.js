@@ -8,10 +8,10 @@
 import * as THREE from 'three';
 import { TEX, mat, loft, cross, card, paint, noiseTile, rng } from './art.js';
 
-export const FOREST = { slow: 10, fast: 2.2, deep: 14, back: 6, stages: [0.12, 0.42, 0.7] };
-export function straying(m, over, dt) {
+export const FOREST = { slow: 17, fast: 5, deep: 18, back: 6, stages: [0.12, 0.42, 0.7] };
+export function straying(m, over, dt, hurry = 1) {      // hurry: it's less patient at night
   if (over <= 0) return Math.max(0, m - dt / FOREST.back);
-  const k = Math.min(1, over / FOREST.deep); return Math.min(1, m + dt / (FOREST.slow + (FOREST.fast - FOREST.slow) * k));
+  const k = Math.min(1, over / FOREST.deep); return Math.min(1, m + dt * hurry / (FOREST.slow + (FOREST.fast - FOREST.slow) * k));
 }
 
 export function createForester(scene, groundY, clear = () => true) {

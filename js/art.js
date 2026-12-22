@@ -134,7 +134,11 @@ const snapped = (sh) => {
   sh.vertexShader = 'uniform vec2 uSnap;\n' + sh.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
     if (gl_Position.w > 0.0) gl_Position.xy = floor(gl_Position.xy / gl_Position.w * uSnap + 0.5) / uSnap * gl_Position.w;`);
 };
-export const ps1 = (m) => { m.onBeforeCompile = snapped; return m; };
+const steady = { value: new THREE.Vector2(20000, 20000) };
+export const ps1 = (m) => { m.onBeforeCompile = (sh) => { snapped(sh); if (m.userData.still) sh.uniforms.uSnap = steady; }; return m; };
+// what's built stands still: snapping a wall's far corners and a window's near ones tilts them differently, and one
+// pokes through the other. Call it on a scene once the world's in it, before the first frame; people still wobble
+export const standStill = (scene) => scene.traverse((o) => { for (const m of [].concat(o.material || [])) m.userData.still = true; });
 export const mat = (o) => ps1(new THREE.MeshPhongMaterial({ specular: 0x000000, shininess: 1, ...o }));   // lit per pixel, no shine
 export const card = (map, o = {}) => mat({ map, alphaTest: 0.5, side: THREE.DoubleSide, ...o });
 

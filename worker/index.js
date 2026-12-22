@@ -11,10 +11,10 @@
 // Events (noises, grabs, deaths) are relayed as they come: 'ev'.
 //
 // Messages, client to room:  hello {name}, s {d}, m {d} (host only), ev {k, d}, away {away}, town {d} (host only),
-//                            food {op: 'eat' | 'donate', n}, died {name}
+//                            food {op: 'eat' | 'donate', n}, died {name}, reset {}
 // Room to client:            welcome {id, now, host, players, food, plaque}, join {id, name},
 //                            bye {id}, s {id, d}, m {d}, ev {id, k, d}, host {id}, food {n},
-//                            plaque {names}
+//                            plaque {names}, reset {}
 import { DurableObject } from 'cloudflare:workers';
 
 const TOWNS = ['start', 'test', 'dev'];          // a typo can't make a new town for good
@@ -120,7 +120,7 @@ export class Town extends DurableObject {
         if (me.id === this.host() && m.d) this.broadcast({ t: 'm', d: m.d }, ws);
         break;
       case 'town':     // the host saves the town's state (small, and only when it changed)
-        if (me.id === this.host() && m.d && typeof m.d === 'object' && JSON.stringify(m.d).length < 1500) { this.town = m.d; await this.ctx.storage.put('town', m.d); }
+        if (Date.now() - (this.resetAt || 0) > 4000 && me.id === this.host() && m.d && typeof m.d === 'object' && JSON.stringify(m.d).length < 1500) { this.town = m.d; await this.ctx.storage.put('town', m.d); }
         break;
       case 'away': {   // their tab was hidden (or shown again): the host may change
         const before = this.host();
@@ -141,6 +141,11 @@ export class Town extends DurableObject {
         this.broadcast({ t: 'food', n: this.food });
         break;
       }
+      case 'reset':    // start the town over: full stores, no upgrades, gates whole, a clean plaque. Everyone reloads.
+        this.resetAt = Date.now(); this.food = FOOD_START; this.plaque = []; this.town = null;
+        await this.ctx.storage.delete(['town', 'plaque']); await this.ctx.storage.put('food', this.food);
+        this.broadcast({ t: 'reset' });
+        break;
       case 'died': {
         this.plaque.push({ name: cleanName(m.name), at: Date.now() });
         if (this.plaque.length > PLAQUE_MAX) this.plaque.splice(0, this.plaque.length - PLAQUE_MAX);

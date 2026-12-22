@@ -55,6 +55,7 @@ export const createShambler = (x, z, pack = 0) => ({ x, z, pack, limbs: { foreL:
 const d2 = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 
 export function stepShambler(S, dt, players, noises, opts = {}) {
+  const chase = SH.chaseSpeed * (1 + 0.22 * (opts.night || 0));      // quicker in the dark: still slower than a walk, but not by much
   const ev = [];
   if (S.mode === 'dead') return ev;
   if (S.mode === 'down' || S.mode === 'getup') { S.clock += dt; S.t += dt; if (S.mode === 'down' && S.t >= SH.downTime) { S.mode = 'getup'; S.t = 0; } else if (S.mode === 'getup' && S.t >= SH.getUp) { S.hp = Math.max(S.hp, SH.upHp); S.mode = 'chase'; S.t = 0; } return ev; }
@@ -110,7 +111,7 @@ export function stepShambler(S, dt, players, noises, opts = {}) {
       }
       // something it's been sent to do (a raid): head there rather than shuffle about
       const G = opts.goal && opts.goal(S);
-      if (G) { moveTo(G.x, G.z, G.speed || SH.chaseSpeed); break; }
+      if (G) { moveTo(G.x, G.z, G.speed || chase); break; }
       if (!S.wander || moveTo(S.wander.x, S.wander.z, SH.shuffle) || (S.stuck || 0) > 2) {
         const a = Math.sin(S.clock * 12.9898 + S.home.x) * 43758.5453, r = (a - Math.floor(a));
         S.wander = { x: S.home.x + Math.cos(r * 6.283) * 2.5, z: S.home.z + Math.sin(r * 6.283) * 2.5 }; S.stuck = 0;
@@ -146,11 +147,11 @@ export function stepShambler(S, dt, players, noises, opts = {}) {
         S.circle = S.circle || (S.flank >= 0 ? 1 : -1);
         if ((S.stuck || 0) > 0.8) { S.circle = -S.circle; S.stuck = 0; }
         const a = Math.atan2(S.x - tgt.x, S.z - tgt.z) + S.circle * 1.1, r = Math.max(2, fd);
-        moveTo(tgt.x + Math.sin(a) * r, tgt.z + Math.cos(a) * r, SH.chaseSpeed);
+        moveTo(tgt.x + Math.sin(a) * r, tgt.z + Math.cos(a) * r, chase);
       } else if (S.flank && fd > SH.flankFrom) {
         const a = Math.atan2(S.x - tgt.x, S.z - tgt.z) + S.flank;
-        moveTo(tgt.x + Math.sin(a) * SH.flankDist, tgt.z + Math.cos(a) * SH.flankDist, SH.chaseSpeed);
-      } else moveTo(tgt.x, tgt.z, SH.chaseSpeed);
+        moveTo(tgt.x + Math.sin(a) * SH.flankDist, tgt.z + Math.cos(a) * SH.flankDist, chase);
+      } else moveTo(tgt.x, tgt.z, chase);
       break;
     }
     case 'windup': {

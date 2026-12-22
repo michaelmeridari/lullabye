@@ -17,7 +17,7 @@
 //   W.blockAt(z)          which block of the road (1 to 7) you're in, 0 in town
 import * as THREE from 'three';
 import { createKit } from './kit.js';
-import { mat, blockGeo, loft, noiseTile, TEX } from './art.js';
+import { mat, blockGeo, loft, noiseTile, TEX, standStill } from './art.js';
 import { buildTown } from './town.js';
 import { buildWild } from './wild.js';
 import { buildFar } from './far.js';
@@ -202,7 +202,7 @@ export function buildWorld(scene, air) {
   function around(x, z) { const l = strips.get(Math.floor(z / STRIP)) || NONE; return z > -PASSAGE - 2 ? [...l, ...loose.filter((b) => boxes.includes(b))] : l; }
   function between(z0, z1) { if (z0 > z1) [z0, z1] = [z1, z0]; const s = new Set(); for (let k = Math.floor(z0 / STRIP); k <= Math.floor(z1 / STRIP); k++) for (const b of strips.get(k) || NONE) s.add(b); if (z1 > -PASSAGE - 2) for (const b of loose) if (boxes.includes(b)) s.add(b); return s; }
   const T = buildTown(K), F = buildWild(K), Z = buildFar(K);
-  K.flush(); sort();
+  K.flush(); sort(); standStill(scene);
 
   const spots = {
     spawn: { x: 12.5, z: 10.5 }, shelter: { x: 12.5, z: 10.5 }, food: { x: 0, z: 11 }, shop: { x: -11, z: 10 }, buyStones: { x: -13.4, z: 5 }, buyBandage: { x: -13.4, z: 7 }, buyPack: { x: -8.7, z: 4.1 }, upGates: { x: -13.2, z: 18.6 }, upBackroom: { x: -10.75, z: 18.6 }, upStash: { x: -8.3, z: 18.6 },
@@ -315,7 +315,7 @@ export function buildWorld(scene, air) {
   const blockAt = (z) => (z > 0 ? 0 : Math.min(BLOCKS, Math.ceil(-z / BLOCK)));
   T.setPath((ax, az, bx, bz) => path(ax, az, bx, bz, 0.35));
   const tight = Z.tight, lull = { collide: (x, z, r, y) => collide(x, z, r, y, z < WORKS.z1 && z > WORKS.z0 ? tight : null), path: (a, b, c, d, r) => path(a, b, c, d, r, tight) };
-  return { stores: [...F.stores, ...Z.stores], wet, stray: strayOf, fires: [[FAR.x - 1.8, FAR.z - 1.2], ...(F.fires || [])], tight, lull, loot: Z.loot, haunts: Z.haunts, works: WORKS, far: FAR, near: { x0: -30, x1: 30, z0: -BLOCKS * BLOCK, z1: -0.9 }, isSafe, isSafeLullaby, fighters: T.fighters, setFighters: T.setFighters, refuge: T.refuge, inPassage, collide, floorAt, canSee, path, boxes, spots, groundY, town: TOWN, update: (dt, t, at) => { T.update(dt, t, at); F.update(dt, t, at); Z.update(dt, t, at); K.cull(at.z); }, indoors: (x, y, z) => Math.max(T.indoors(x, y, z), Z.indoors(x, z)), fogAt: (x, z) => Math.max(F.fogAt(x, z), Z.fogAt(x, z)), setFood: T.setFood, setRaid: T.setRaid, bell: T.bell, setPlaque: T.setPlaque, setStash: T.setStash, setGate, setInner, spinWinch, PASSAGE, setStock: (k) => stockCrates.forEach((m, i) => { m.visible = i < k; }), setHatch, breakGate, mendGates, onStairs,
+  return { stores: [...F.stores, ...Z.stores, ...T.stores], wet, stray: strayOf, fires: [[FAR.x - 1.8, FAR.z - 1.2], ...(F.fires || [])], tight, lull, loot: Z.loot, haunts: Z.haunts, works: WORKS, far: FAR, near: { x0: -30, x1: 30, z0: -BLOCKS * BLOCK, z1: -0.9 }, isSafe, isSafeLullaby, fighters: T.fighters, setFighters: T.setFighters, refuge: T.refuge, inPassage, collide, floorAt, canSee, path, boxes, spots, groundY, town: TOWN, update: (dt, t, at) => { T.update(dt, t, at); F.update(dt, t, at); Z.update(dt, t, at); K.cull(at.z); }, indoors: (x, y, z) => Math.max(T.indoors(x, y, z), Z.indoors(x, z)), fogAt: (x, z) => Math.max(F.fogAt(x, z), Z.fogAt(x, z)), setFood: T.setFood, setRaid: T.setRaid, bell: T.bell, setPlaque: T.setPlaque, setStash: T.setStash, setGate, setInner, spinWinch, PASSAGE, setStock: (k) => stockCrates.forEach((m, i) => { m.visible = i < k; }), setHatch, breakGate, mendGates, onStairs,
     gateShut: () => boxes.includes(gateBox), innerShut: () => boxes.includes(innerBox), hatchShut: () => hatchShut, broken,
     hatch: { top: { x: (STAIR.x0 + STAIR.x1) / 2, z: STAIR.z0 - 0.4 }, below: { x: (STAIR.x0 + STAIR.x1) / 2, z: STAIR.z0 + 2.6 }, inside: { x: (STAIR.x0 + STAIR.x1) / 2, z: STAIR.z0 + 2.0 } },
     winches: { inside: { x: 0.55, z: -PASSAGE + 0.75 }, outside: { x: 1.6, z: -PASSAGE - 1.35 }, townIn: { x: 0.55, z: -0.9 }, townOut: { x: 1.6, z: 0.95 } }, door: { x: 0, z: -0.1 }, blockAt, bounds: { x0: -30, x1: 30, z0: END + 4, z1: -0.9 } };   // z1: right up to the wall

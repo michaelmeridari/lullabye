@@ -9,6 +9,7 @@
 //   net.sendMonsters(d)   (the host) the monsters' state, paced the same
 //   net.event(k, d)       a noise, a grab, a death...: everyone else gets on('ev', id, k, d)
 //   net.food(op, n)       'eat' or 'donate' food; everyone gets on('food', n)
+//   net.reset()           start the town over; everyone gets on('reset')
 //   net.died(name)        my character died: the town's plaque gets the name; on('plaque', names)
 //   net.remotes           Map id -> { id, name, snaps: [{ at, d }] }
 //   net.sample(remote)    the remote's state 0.15 s in the past, blended between updates
@@ -56,6 +57,7 @@ export function createNet({ town = 'start', name = 'Wanderer', on = () => {} } =
         }
         case 'm': on('monsters', m.d); break;
         case 'ev': on('ev', m.id, m.k, m.d); break;
+        case 'reset': on('reset'); break;
         case 'food': on('food', m.n); break;
         case 'plaque': on('plaque', m.names); break;
       }
@@ -80,6 +82,7 @@ export function createNet({ town = 'start', name = 'Wanderer', on = () => {} } =
   };
   net.event = (k, d) => send({ t: 'ev', k, d });
   net.saveTown = (d) => send({ t: 'town', d });   // (the host) the town's stores, stash, upgrades and gates
+  net.reset = () => send({ t: 'reset' });      // start the town over, for everyone
   // a hidden tab is paused by the browser: say so, so someone who's playing runs the monsters
   document.addEventListener('visibilitychange', () => send({ t: 'away', away: document.hidden }));
   net.food = (op, n) => { if (net.online) send({ t: 'food', op, n }); else on('food', null, op, n); };

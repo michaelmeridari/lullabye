@@ -60,6 +60,7 @@ export function createAir({ scene, camera, renderer, seed = 41 }) {
 
   // ---------- the picture ----------
   const target = new THREE.WebGLRenderTarget(4, 4, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
+  target.depthTexture = new THREE.DepthTexture(4, 4, THREE.UnsignedIntType);      // (fine depth: the default is so coarse that glass and wall, slab and dirt fight for the same place)
   const post = new THREE.ShaderMaterial({ depthTest: false, depthWrite: false, uniforms: { t: { value: target.texture }, sat: { value: 1 }, con: { value: 1 }, vig: { value: 1 }, lift: { value: new THREE.Color() } }, vertexShader: 'varying vec2 u; void main(){ u = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
     fragmentShader: `uniform sampler2D t; uniform float sat, con, vig; uniform vec3 lift; varying vec2 u;
     float b2(vec2 a){ a = floor(a); return fract(dot(a, vec2(0.5, a.y * 0.75))); }

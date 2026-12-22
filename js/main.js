@@ -80,6 +80,7 @@ const net = createNet({
     else if (k === 'join') { say(`${b} came through the gate.`); if (net.isHost()) { if (air.override) net.event('sky', { s: air.override }); net.event('csync', { t: caches.flatMap((c) => (c.taken && !c.dyn ? [c.id] : [])).slice(0, 300) }); for (const c of caches.filter((q) => q.dyn && !q.taken).slice(-40)) net.event('loot', { x: c.x, z: c.z, r: c.rarity, need: c.need, total: c.items.length, items: c.items, look: c.own.look, id: c.id }); for (const c of caches) if (!c.dyn && !c.taken && c.known) net.event('cachel', { i: c.id, items: c.items }); } }
     else if (k === 'bye') removeRemote(a);
     else if (k === 'welcome' && a) { air.setServerTime(a.now); if (a.town) loadTown(a.town); }
+    else if (k === 'reset') startOver();
     else if (k === 'offline') say('Lost the town. Trying again...');
   },
 });
@@ -95,10 +96,12 @@ function loadTown(T) {
   if (T.rb) Object.assign(raid.rebuild, T.rb);
   if (T.broken) for (const g of ['outer', 'inner']) if (T.broken[g]) W.breakGate(g);
 }
-let savedTown = '', saveT = 0;
+let savedTown = '', saveT = 0, resetting = false;
+// the town's been started over (by any of you): begin again from the title screen
+function startOver() { if (resetting) return; resetting = true; try { localStorage.removeItem('ly.gen'); sessionStorage.setItem('ly.over', '1'); } catch { /* */ } location.reload(); }
 function saveTown() {
   const now = performance.now() / 1000;
-  if (!net.isHost() || !net.online || now - saveT < 5) return;
+  if (resetting || !net.isHost() || !net.online || now - saveT < 5) return;
   saveT = now;
   const T = JSON.stringify({ stock: shopStock, stash, lvl: town.lvl, hp: { outer: Math.round(raid.hp.outer), inner: Math.round(raid.hp.inner) }, rb: raid.rebuild, broken: W.broken });
   if (T !== savedTown) { savedTown = T; net.saveTown(JSON.parse(T)); }
@@ -127,7 +130,7 @@ function foresterStep(dt, t) {
     if (me.alive && k > 1.9) die('forester');
     if (k > 3.5) forest.update(dt, t, null); else forest.update(dt, t, null); return;
   }
-  const on = me.alive && started && !me.held && !me.clutch && me.y > -0.5; if (on) me.wood = straying(me.wood, W.stray(me.x, me.z), dt); else if (!me.alive) me.wood = 0;
+  const on = me.alive && started && !me.held && !me.clutch && me.y > -0.5; if (on) me.wood = straying(me.wood, W.stray(me.x, me.z), dt, 1 + 0.35 * air.night); else if (!me.alive) me.wood = 0;
   const n = FOREST.stages.filter((q) => me.wood > q).length; if (n > woodSaid) { say(WOOD_SAYS[n - 1], n > 2 ? 4 : 3); A.play('wood-creak', 0.35 + n * 0.2, { x: me.x + (Math.sign(me.x - roadX(me.z)) || 1) * (16 - n * 3), y: 3, z: me.z }); woodSaid = n; } else if (me.wood < 0.05) woodSaid = 0;
   let s = me.wood > 0.3 ? { x: me.x, z: me.z, yaw: me.yaw, m: me.wood } : null; if (!s) for (const r of net.remotes.values()) { const d = net.sample(r); if (d && d.fs > 0.3 && Math.hypot(d.x - me.x, d.z - me.z) < 70) { s = { x: d.x, z: d.z, yaw: d.yaw, m: d.fs }; break; } }
   if (s) s.out = Math.sign(s.x - roadX(s.z)) || 1;
@@ -136,7 +139,7 @@ function foresterStep(dt, t) {
 }
 
 // ---------- where the Lullaby wanders: round whoever's furthest out, so a longer road isn't a safer one ----------
-const haunt = (players) => { const zs = players.filter((p) => p.alive && !W.isSafe(p.x, p.z)).map((p) => p.z), z = Math.min(-55, ...zs); return { x0: -30, x1: 30, z0: Math.max(W.bounds.z0, z - 50), z1: Math.min(-1.8, z + 50) + 38 }; };      // (she keeps 38 m off the near end of it herself)
+const haunt = (players) => { const zs = players.filter((p) => p.alive && !W.isSafe(p.x, p.z)).map((p) => p.z), z = Math.min(-55, ...zs), R = 50 - 20 * air.night; return { x0: -30, x1: 30, z0: Math.max(W.bounds.z0, z - R), z1: Math.min(-1.8, z + R) + 38 }; };      // (she keeps 38 m off the near end of it herself)
 
 // ---------- noises ----------
 const noises = [];            // this step's, for the host's Lullaby
@@ -166,7 +169,10 @@ PACKS.push({ P: createPack(W.spots.fallen.x - 1, W.spots.fallen.z + 0.5), n: 5, 
 for (const h of W.haunts) PACKS.push({ P: createPack(h.x, h.z), n: h.n, stay: h.stay, far: true, side: h.side, at: h.at, B: h.at ? null : { x0: -30, x1: 30, z0: h.z0, z1: h.z1 + SH.roamBuffer } });      // and down the rest of the road (these don't come to raids)
 let inK = 0;
 // your nerves come back slowly: a little anywhere safe, properly by a fire
-const REST = { safe: 0.25, fire: 1.4 }, FIRES = [[3.6, 18.6], [-10.2, 28.2], [4.6, 8.6], [W.spots.outpost.x + 1.2, W.spots.outpost.z - 0.4], ...W.fires]; let warmed = false;
+const REST = { safe: 0.25, fire: 1.4 }, FIRES = [[3.6, 18.6], [-10.2, 28.2], [4.6, 8.6], [22.4, 38.4], [W.spots.outpost.x + 1.2, W.spots.outpost.z - 0.4], ...W.fires]; let warmed = false;
+// a shut gate keeps her at arm's length: her hands may come through the slot, not her face
+const atGate = (x, z, r, y) => { const p = W.lull.collide(x, z, r, y); if (W.gateShut() && p[1] > -W.PASSAGE - 1.15 && p[1] < -W.PASSAGE + 0.1 && Math.abs(p[0]) < 4) p[1] = -W.PASSAGE - 1.15; return p; };
+let nightSaid = false;
 let hummed = false, litHint = false;
 const PLACES = [[-111, 'The checkpoint. Rest here: it\'s halfway to nothing.'], [-134, 'The trees come right up to the road.'], [-188, 'Fields. Somebody farmed this.'], [-239, 'The road goes in one side of the works and out the other. In the narrow ways, she can\'t follow.'], [-318, 'Marsh. Keep to the road and the boards: wading is slow, and loud.'], [-386, 'Another town. The gate\'s shut, but there\'s a fire.']].map(([z, say]) => ({ z, say }));      // said once, the first time you get there
 const home = (S) => PACKS[S.pack].stay || PACKS[S.pack].far;      // the ones a raid doesn't stir
@@ -491,7 +497,7 @@ function eaten() {
 }
 function respawn() {
   generation++; localStorage.setItem('ly.gen', generation);
-  Object.assign(me, { x: W.spots.spawn.x, z: W.spots.spawn.z, y: W.floorAt(W.spots.spawn.x, W.spots.spawn.z, -3), yaw: 0, pitch: 0, health: 100, hunger: 100, sanity: 100, pack: newPack(), worn: { ...START }, tea: 0, bandaging: null, alive: true, held: null, cause: null, atk: null, block: false, guard: 100, guardT: 0, dodge: null, clutch: null, loot: null, raidBorn: raid.on, wood: 0, woodY: 0 }); forest.done(); forest.root.traverse((c) => c.layers.set(0)); $('taken').style.opacity = 0;
+  Object.assign(me, { x: W.spots.spawn.x, z: W.spots.spawn.z, y: W.floorAt(W.spots.spawn.x, W.spots.spawn.z, -3), yaw: 0, pitch: 0, health: 100, hunger: 100, sanity: 100, pack: newPack(), worn: { ...START }, tea: 0, bandaging: null, alive: true, held: null, cause: null, atk: null, block: false, guard: 100, guardT: 0, dodge: null, clutch: null, loot: null, wood: 0, woodY: 0 }); forest.done(); forest.root.traverse((c) => c.layers.set(0)); $('taken').style.opacity = 0;
   me.stones = 3; me.onWear();   // a new generation starts with a pipe, a satchel and three stones
   $('dead').classList.remove('on'); dresser.show(false);
   say(`${me.name} ${roman(generation)} wakes in the shelter.`);
@@ -701,7 +707,8 @@ function useHatch() {
   const below = me.y < -1 && Math.hypot(me.x - W.hatch.below.x, me.z - W.hatch.below.z) < 1.3;
   if (!top && !below) return false;
   if (me.clutch || me.atk) return true;
-  if (below && !hatch.open && raid.on && me.raidBorn) { say('You can\'t bring yourself to open it. Not while the bell\'s still ringing.', 3); return true; }
+  if (below && !hatch.open && raid.on) {      // in a raid it only opens from above: from below you can shut it, and that's all
+    say('You can\'t bring yourself to open it. Not while the bell\'s still ringing.', 3); return true; }
   if (hatch.open && someoneUnder(inHatchway)) { say('Someone\'s in the way.', 1.2); return true; }
   net.event('hatch', { open: !hatch.open }); setHatch(!hatch.open);
   say(hatch.open ? 'You heave the hatch open.' : 'You pull the hatch shut.', 1.2);
@@ -767,7 +774,6 @@ function toggleRaid() {
 function raidNews(on) {
   raid.on = on; raid.endT = 0; troubled(rawTown());
   $('raid').textContent = on ? 'End the raid' : 'Start a test raid';
-  if (!on) me.raidBorn = false;
   if (on) { raid.told = {}; raid.bells = 3; raid.bellT = 0; say('RAID! They\'re coming for the gates. A few of the town are standing by the gate. Fight with them, or get down the hatch and shut it.', 7); }
   else say('The raid is over. They\'re drifting back out.', 4);
 }
@@ -1285,7 +1291,7 @@ function updateWeapon(dt, t) {
       if (back > 0) g = lp(g, R, back);
     }
   }
-  const bob = Math.sin(t * 7.5) * 0.008 * (keys.size ? 1 : 0.2);
+  const bob = Math.sin(t * 7.5) * 0.008 * (keys.size ? 1 : 0.2) * bobK();
   const inBlow = me.atk && me.atk.phase === 'swing' && me.atk.t < (me.atk.heavy ? ATK.heavy : ATK.light).hitAt + 0.12;
   const s = Math.min(1, dt * (inBlow || me.blockHitT > 0 ? 40 : 11));
   for (const k of Object.keys(wpn)) wpn[k] += (g[k] - wpn[k]) * s;
@@ -1326,6 +1332,8 @@ drawChecks();
 
 // ---------- the Esc menu: the browser releases the mouse on Esc, and the menu comes up ----------
 let sens = +(localStorage.getItem('ly.sens') || 1), volume = +(localStorage.getItem('ly.vol') || 1);
+const comfort = (id, key) => { let v = parseFloat(localStorage.getItem(key)); if (!(v >= 0 && v <= 1)) v = 1; $(id).value = v; $(id).addEventListener('input', (e) => { v = +e.target.value; localStorage.setItem(key, v); }); return () => v; };
+const bobK = comfort('bob', 'ly.bob'), shakeK = comfort('shake', 'ly.shake');      // how much your head moves as you walk, and how much the view jolts
 $('sens').value = sens; $('volume').value = volume; A.volume(volume);
 const menuOpen = (on) => {
   $('menu').classList.toggle('gone', !on);
@@ -1336,6 +1344,11 @@ document.addEventListener('pointerlockchange', () => {
   const locked = document.pointerLockElement === canvas;
   if (!locked && !packUI.on && !$('dead').classList.contains('on') && !$('checks').classList.contains('on')) menuOpen(true); else if (locked) { menuOpen(false); $('checks').classList.remove('on'); }
 });
+{ // two clicks, so nobody does it by accident
+  let sure = 0; const b = $('over'), was = b.textContent; const calm = () => { sure = 0; b.textContent = was; b.classList.remove('on'); };
+  b.addEventListener('click', () => { if (!sure) { sure = setTimeout(calm, 5000); b.textContent = 'Sure? For everyone. Click again'; b.classList.add('on'); return; } clearTimeout(sure); calm(); if (net.online) net.reset(); else startOver(); });
+  try { if (sessionStorage.getItem('ly.over')) { sessionStorage.removeItem('ly.over'); $('fresh').classList.remove('gone'); } } catch { /* */ }
+}
 $('raid').addEventListener('click', () => toggleRaid());
 $('resume').addEventListener('click', () => { menuOpen(false); canvas.requestPointerLock?.(); });
 $('sens').addEventListener('input', (e) => { sens = +e.target.value; localStorage.setItem('ly.sens', sens); });
@@ -1431,7 +1444,7 @@ function prompt() {
     else if (!up && near(S.stash, 1.8)) s = `Stash: ${stash.food} food, ${stash.supplies} supplies. F: put in · T: take out`;
     else if (up && near(S.food, 3)) s = `Food store ${townFood | 0}. F: ${me.food ? 'put yours in' : 'eat'} · T: take one`;
     else if (up && near(S.plaque, 2.6)) s = 'F: read the names';
-    else if (near(W.hatch.top, 1.6) && up || near(W.hatch.below, 1.4) || near(W.hatch.inside, 1.2)) s = `F: ${hatch.open ? 'shut' : 'open'} the hatch`;
+    else if (near(W.hatch.top, 1.6) && up || near(W.hatch.below, 1.4) || near(W.hatch.inside, 1.2)) s = !up && raid.on && !hatch.open ? 'The hatch stays shut until the bell stops.' : `F: ${hatch.open ? 'shut' : 'open'} the hatch`;
     else if (Object.values(W.winches).some((w) => near(w, 1.1))) s = 'Hold F: wind the winch';
   }
   if (s !== prompted) { prompted = s; $('prompt').textContent = binds.text(s); $('prompt').classList.toggle('on', !!s); }
@@ -1550,6 +1563,7 @@ function frame() {
     if (W.isSafe(me.x, me.z)) { const f = Math.min(...FIRES.map(([x, z]) => Math.hypot(me.x - x, me.z - z))), by = me.y > -0.5 ? Math.max(0, Math.min(1, (6 - f) / 2.5)) : 0; me.sanity = Math.min(100, me.sanity + dt * (REST.safe + (REST.fire - REST.safe) * by)); if (by > 0.5 && me.sanity < 60 && !warmed) { warmed = true; say('The fire helps. Stay a while.', 3); } }
     else {
       let drain = 0.06 * block;                                    // the further out, the more it wears on you
+      if (block > 0) drain += air.night * (0.05 + (me.light ? 0 : 0.12));      // the dark wears on you, and more with no light
       // zombies on you: each one close and after you
       const close = shView.filter((v) => v.mode !== 'dead' && v.mode !== 'gone' && v.mode !== 'idle' && v.mode !== 'down' && Math.hypot(v.x - me.x, v.z - me.z) < 7).length;
       drain += Math.min(4, close) * 0.3;
@@ -1587,7 +1601,7 @@ function frame() {
     for (const r of net.remotes.values()) { const d = net.sample(r); if (d) players.push({ id: r.id, x: d.x, y: d.y || 0, z: d.z, moving: !!d.mv, crouch: !!d.cr, lit: !!d.lt && air.dark > 0.4, alive: d.alive !== false }); }
     const wopts = { isSafe: W.isSafe, canSee: W.canSee, collide: W.collide, path: W.path, bounds: W.bounds };
     if (enabled.lullaby) {
-      if (!eerieStep(dt, players, noises, wopts)) for (const e of stepLullaby(L, dt, players, An.hushed(L.x, L.z) ? [] : noises, { ...wopts, ...W.lull, bounds: { ...W.bounds, z1: -1.8 }, haunt: haunt(players) })) monsterCall(e);
+      if (!eerieStep(dt, players, noises, wopts)) for (const e of stepLullaby(L, dt, players, An.hushed(L.x, L.z) ? [] : noises, { ...wopts, ...W.lull, collide: atGate, bounds: { ...W.bounds, z1: -1.8 }, haunt: haunt(players) })) monsterCall(e);
       if (!(raid.eerie && raid.smashT > 0)) monsterView = { x: L.x, z: L.z, face: L.face, mode: L.mode, victim: L.victim, speed: L.speed, lk: L.lockId, tx: L.target?.x, tz: L.target?.z, on: 1 };
     } else monsterView = { x: 0, z: -500, face: 0, mode: 'drift', on: 0 };
     if (enabled.shambler) PACKS.forEach(({ P }, pi) => { const mem = SHS.filter((S) => S.pack === pi); if (!PACKS[pi].stay && !mem.some((S) => S.raid)) stepPack(P, mem, dt, Math.random, PACKS[pi].B || W.near, PACKS[pi].side ? (z) => roadX(z) + PACKS[pi].side * 13 : roadX); });
@@ -1764,17 +1778,17 @@ function frame() {
     if (Math.hypot(cx - (me.x + lx * k), cz - (me.z + lz * k)) < 1e-4) { lx *= k; lz *= k; break; }
     if (k <= 0.05) { lx = 0; lz = 0; }
   }
-  roll -= lean * 0.16;
+  shake *= shakeK(); roll -= lean * 0.16;
   const gy = groundUnder(rawDt);
-  camera.position.set(me.x + lx + (Math.random() - 0.5) * shake, gy + me.y + (me.jh || 0) + camY + (moving ? Math.sin(t * { crouch: 6, walk: 8.4, sprint: 11 }[gait]) * { crouch: 0.006, walk: 0.01, sprint: 0.018 }[gait] : 0) + (Math.random() - 0.5) * shake, me.z + lz);
+  camera.position.set(me.x + lx + (Math.random() - 0.5) * shake, gy + me.y + (me.jh || 0) + camY + (moving ? Math.sin(t * { crouch: 6, walk: 8.4, sprint: 11 }[gait]) * { crouch: 0.006, walk: 0.01, sprint: 0.018 }[gait] * bobK() : 0) + (Math.random() - 0.5) * shake, me.z + lz);
   target.set(me.x + lx - Math.sin(me.yaw) * Math.cos(me.pitch), gy + me.y + (me.jh || 0) + camY + Math.sin(me.pitch), me.z + lz - Math.cos(me.yaw) * Math.cos(me.pitch));
   if (me.held === 'lift' || me.held === 'eaten') { M.faceWorld(faceW); target.lerp(faceW, Math.min(1, me.heldT / 0.4)); }
   if (me.held === 'wood') { forest.face(faceF); target.lerp(faceF, Math.min(1, forest.taking / 0.3)); }
   camera.lookAt(target);
   camKick.pitch *= Math.exp(-rawDt * 14); camKick.roll *= Math.exp(-rawDt * 10);
   camKick.yaw *= Math.exp(-rawDt * 7);
-  camera.rotateY(camKick.yaw); camera.rotateX(camKick.pitch); roll += camKick.roll;
-  if (me.sanity < 25 && me.alive) roll += Math.sin(t * 0.7) * 0.035 * (25 - me.sanity) / 25;   // the world sways
+  { const k = shakeK(); camera.rotateY(camKick.yaw * k); camera.rotateX(camKick.pitch * k); roll += camKick.roll * k; }
+  if (me.sanity < 25 && me.alive) roll += Math.sin(t * 0.7) * 0.035 * bobK() * (25 - me.sanity) / 25;   // the world sways
   if (roll) camera.rotateZ(roll);
   // zoom: hold V
   const fov = keys.has('v') && me.alive && !me.held ? 30 : 62;
@@ -1784,6 +1798,7 @@ function frame() {
   { const a = me.alive && me.y > -1 ? An.at(me.x, me.z) : { hush: 0, cold: 0 }, q = Math.min(1, dt * 5); hushK += (a.hush - hushK) * q; coldK += (a.cold - coldK) * q; A.hush(hushK); An.update(dt, t, Math.floor(air.seconds() / DAY), me); An.breathe(dt, camera, started ? coldK : 0);
     if (a.hush > 0.6 && !metHush) { metHush = true; say('No sound at all. Not even your own feet.', 4); } if (a.cold > 0.6 && !metCold) { metCold = true; say('The cold comes up through your boots.', 4); } }
   if (me.light) litHint = true; else if (!litHint && started && me.alive && me.y > -1 && air.dark > 0.45) { litHint = true; say(`Too dark to see. X: your ${myLook === 'hood' ? 'lantern' : 'torch'}. (It shows them where you are, too.)`, 6); }
+  if (air.night < 0.2) nightSaid = false; else if (air.night > 0.6 && !nightSaid && started && me.alive && me.z < -11) { nightSaid = true; say('Night. They\'re quicker in the dark, and she\'ll be closer.', 4); }
   foresterStep(dt, t); troubled(rawTown());
   if (me.alive) for (const p of PLACES) if (!p.seen && Math.abs(me.z - p.z) < 5 && me.z < 0) { p.seen = true; say(p.say, 5); }
   if (!foundFallen && me.alive && Math.hypot(me.x - W.spots.fallen.x, me.z - W.spots.fallen.z) < 13) { foundFallen = true; say('There were people here once. Nobody answers.', 4); }

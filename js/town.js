@@ -4,13 +4,14 @@
 //   const T = buildTown(K);   T.update(dt, t, at)   T.indoors(x, y, z)   T.setFood(n)   T.setPlaque(names)   T.setStash({food, supplies})
 import * as THREE from 'three';
 import { createSurvivor } from './people.js';
+import { buildStore } from './stores.js';
 import { TEX, mat, card, blockGeo, loft, cross, paint, mottled, rng, ps1 } from './art.js';
 
 export function buildTown(K) {
   const { M, at, block, rod, put, pic, solid, shadow, lamp, post, drum, bags, hedgehog, crateBox, many, room, sign, lit, scene, air } = K, { PASSAGE: P, PW, ROOM: R, STAIR: S, TOWN: B } = K;
   const PI = Math.PI, r = rng(77), group = (x, y, z, ry = 0) => { const g = new THREE.Group(); g.position.set(x, y, z); g.rotation.y = ry; scene.add(g); return g; };
   const box = (into, x, y, z, w, h, d, m, o = {}) => { const b = new THREE.Mesh(blockGeo(w, h, d, o.tile || 2, { ao: 0 }), m); b.position.set(x, y, z); if (o.rot) b.rotation.set(...o.rot); into.add(b); return b; };   // a loose part that moves or comes and goes
-  const no = { ao: 0 }, moving = [];
+  const no = { ao: 0 }, moving = [], fires = [], stores = [], store = (kind, x, z, ry, y) => { stores.push(buildStore(K, kind, x, z, ry, y)); };
 
   // ---------- underfoot: slabs, with a hole where the shelter's stairs go down ----------
   {
@@ -187,11 +188,23 @@ export function buildTown(K) {
   }
   // the block behind, across the back fence; the water tower
   { const T = TEX.flats(10, 6, 0.12, 9), m = lit(T.map, { emissiveMap: T.glow, emissive: 0 }); air.glow(m, 0xffffff, 'night'); const A = at(46, 0, 36, -0.5); block(0, 0, 0, 28, 17, 10, m, { fit: true, ao: 0, at: A }); block(0, 17, 0, 28.5, 0.5, 10.5, M.dark, { ao: 0, at: A }); const T2 = TEX.flats(12, 8, 0, 4); const B2 = at(-50, 0, 44, 0.7); block(0, 0, 0, 34, 23, 10, lit(T2.map), { fit: true, ao: 0, at: B2 }); block(0, 23, 0, 34.5, 0.5, 10.5, M.dark, { ao: 0, at: B2 }); }
-  { const x = 33, z = 58; for (const [a, b] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) rod(x + a * 2.6, 9, z + b * 2.6, 0.22, 18, M.rust, { rot: [b * 0.05, 0, -a * 0.05] }); put(loft([[0, 1, 1], [1.6, 3.6, 3.6], [6, 3.6, 3.6], [8, 0.4, 0.4]], { sides: 10, box: 1 }), M.sheet, x, 17.5, z); }
+  { const x = 33, z = 58, H = 18.6, q = 2.35; for (const a of [-1, 1]) for (const b of [-1, 1]) rod(x + a * (q + 0.3), H / 2, z + b * (q + 0.3), 0.2, H + 0.1, M.rust, { rot: [-b * 0.032, 0, a * 0.032] });
+    for (const y of [5, 10, 15]) { const w = q + 0.3 + (H / 2 - y) * 0.032; for (const s of [-1, 1]) { rod(x, y, z + s * w, 0.09, w * 2, M.rust, { rot: [0, 0, PI / 2] }); rod(x + s * w, y, z, 0.09, w * 2, M.rust, { rot: [PI / 2, 0, 0] }); if (y < 15) for (const c of [-1, 1]) { rod(x, y + 2.5, z + s * w, 0.05, 7.1, M.rust, { rot: [0, 0, c * 0.8] }); rod(x + s * w, y + 2.5, z, 0.05, 7.1, M.rust, { rot: [c * 0.8, 0, 0] }); } } }
+    for (const s of [-1, 1]) { block(x, H - 0.15, z + s * q, q * 2 + 1.6, 0.3, 0.3, M.rust, no); block(x + s * q, H - 0.15, z, 0.3, 0.3, q * 2 + 1.6, M.rust, no); } rod(x, H, z, 3.95, 0.16, M.rust, { sides: 10 }); rod(x, H / 2, z, 0.28, H, M.dark);      // the ring it sits on, and the pipe down the middle
+    put(loft([[0, 3.3, 3.3], [0.5, 3.6, 3.6], [5.6, 3.6, 3.6], [7.6, 0.4, 0.4]], { sides: 10, box: 1 }), M.sheet, x, H + 0.05, z); }
 
   // ---------- the boiler house: the one chimney that still smokes ----------
   {
-    block(21, 0, 39.8, 8, 4.6, 9.6, M.brick, { tile: 3, solid: true }); block(21, 4.6, 39.8, 8.5, 0.25, 10.1, M.dark, no); block(21, 0, 34.95, 2.2, 2.5, 0.12, M.rust, { tile: 2 }); block(18.4, 0, 34.7, 1.8, 0.8, 0.9, M.dark, { tile: 2 });
+    // (Rose wanted to go in.) One room, and the boiler takes up half of it
+    room({ x0: 17, x1: 25, z0: 35, z1: 44.6, h: 4.6, out: M.brick, within: M.oilGreen, floor: M.slabs, roof: M.dark, tile: 3, doors: [{ side: 'z0', a: 20, b: 22, h: 2.5 }] }); block(23.2, 0, 34.8, 2.1, 2.5, 0.1, M.rust, { tile: 2 });
+    { const bx = 22.6, bz = 41.2; rod(bx, 1.75, bz, 1.5, 4.2, M.rust, { rot: [PI / 2, 0, 0], sides: 12, tile: 2 }); block(bx, 0, bz, 2.6, 0.7, 4.0, M.brick, { tile: 2 }); solid(bx - 1.55, bx + 1.55, bz - 2.15, bz + 2.1, 3.3); for (const z of [-1.3, 0, 1.3]) put(loft([[-0.05, 1.54, 1.54], [0.05, 1.54, 1.54]], { sides: 12, box: 1, shade: 0 }), M.dark, bx, 1.75, bz + z, { rot: [PI / 2, 0, 0] });
+      block(bx, 0.75, bz - 2.16, 1.0, 0.8, 0.12, M.dark, no); block(bx + 0.62, 0.72, bz - 2.32, 0.9, 0.84, 0.07, M.dark, { ao: 0, rot: [0, 0.9, 0] }); const src = air.lamp({ x: bx - 0.1, y: 1.2, z: bz - 2.9, c: 0xff7a2a, i: 1.5, d: 9, flick: 1 }), em = new THREE.MeshBasicMaterial({ color: 0xffffff, fog: false }), e = new THREE.Mesh(new THREE.PlaneGeometry(0.72, 0.52), em); e.position.set(bx - 0.05, 1.15, bz - 2.235); e.rotation.y = PI; scene.add(e); moving.push((dt, t) => { const k = 0.75 + Math.sin(t * 9) * 0.08 + Math.sin(t * 23) * 0.07; em.color.setRGB(k, k * 0.42, k * 0.1); });
+      for (const [a, y, q] of [[-0.45, 2.45, 0.17], [0.05, 2.6, 0.2], [0.55, 2.45, 0.17]]) { rod(bx + a, y, bz - 2.16, q, 0.08, M.white, { rot: [PI / 2, 0, 0], sides: 9 }); block(bx + a, y, bz - 2.215, 0.015, q * 0.8, 0.01, M.dark, { ao: 0, rot: [0, 0, a + 0.6] }); }
+      rod(23, 3.9, 42, 0.42, 1.6, M.rust); rod(20.2, 3.7, 40, 0.11, 6.4, M.rust, { rot: [PI / 2, 0, 0] }); rod(18.7, 3.7, 43, 0.11, 3.1, M.rust, { rot: [0, 0, PI / 2] }); rod(17.4, 2.0, 43, 0.11, 3.4, M.rust); { const w = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.035, 5, 10), M.red.clone()); w.material.vertexColors = false; w.position.set(17.62, 1.5, 43); w.rotation.y = PI / 2; scene.add(w); }
+      // coal, a barrow, the shovel; a bed made up behind it all, and small boots left to dry
+      put(loft([[0, 1.25, 1.0], [0.45, 0.8, 0.6], [0.8, 0.2, 0.2]], { sides: 9, box: 1, shade: 0.4 }), M.dark, 18.4, 0, 37.2); solid(17.3, 19.4, 36.4, 38.1, 0.8); rod(19.6, 0.75, 36.5, 0.025, 1.5, M.planks, { rot: [0.2, 0, 0.35] }); block(17.85, 0.02, 41.2, 0.9, 0.3, 1.9, M.cloth, { tile: 2, tint: 0x9a8a78 }); block(17.85, 0.32, 41.95, 0.6, 0.12, 0.35, M.white, no); solid(17.4, 18.3, 40.2, 42.2, 0.4); for (const a of [0, 0.17]) { block(20.75 + a, 0.0, 39.6, 0.1, 0.16, 0.11, M.dark, no); block(20.75 + a, 0.0, 39.52, 0.1, 0.07, 0.2, M.dark, no); }
+      lamp(19.6, 3.9, 38.6, { c: 0xffb868, i: 0.6, d: 8, flick: 'bad' }); store('locker', 24.6, 36.4, -PI / 2, 0); store('toolbox', 24.2, 37.6, -1.2, 0);
+      const who = createSurvivor(scene, 'cap', { coat: 0x585450, scarf: 0x8a5a48 }); moving.push((dt, t) => { who.group.visible = !raid; if (!raid) who.update(dt, t, { x: 21.7, y: 0, z: 38.2, face: 0.5, speed: 0, pose: 'warm' }); }); fires.push(src); } block(18.4, 0, 34.7, 1.8, 0.8, 0.9, M.dark, { tile: 2 });
     for (const x of [18.2, 23.8]) block(x, 2.4, 34.96, 1.4, 1.2, 0.08, K.glass, { ao: 0, fit: true }); put(loft([[0, 1.1, 1.1], [13, 0.75, 0.75], [13.6, 0.85, 0.85]], { sides: 9, box: 1, shade: 0.3 }), M.brick, 23, 4.6, 42); { const heap = loft([[0, 1.7, 1.3], [0.5, 1.1, 0.8], [0.9, 0.3, 0.2]], { sides: 9, box: 1, shade: 0.4 }); put(heap, M.dark, 15.6, 0, 36.6); solid(14.4, 16.8, 35.8, 37.4, 0.9); }
     rod(15.6, 3.4, 40, 0.16, 3.4, M.rust, { rot: [0, 0, PI / 2] }); lamp(21, 3.0, 34.4, { i: 0.8, d: 8, when: 'night', bare: true });
     const sm = new THREE.MeshBasicMaterial({ map: TEX.mist(), transparent: true, depthWrite: false, opacity: 0.35 }), puffs = Array.from({ length: 9 }, () => { const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), sm); m.renderOrder = 2; scene.add(m); return m; });
@@ -237,7 +250,7 @@ export function buildTown(K) {
     const bare = [[-16.8, 0, 26.5, 0.8, 1], [15.4, 0, 31.6, 0.75, 2], [-7.2, 0, 32.2, 0.7, 4]]; many(loft([[0, 0.17, 0.17], [0.25, 0.125, 0.125], [4, 0.095, 0.095], [7.6, 0.04, 0.04]], { sides: 6, box: 1, shade: 0.35 }), M.birch, bare); many(cross(6.4, 7.6, 3.2), card(TEX.twigs(2)), bare); for (const [tx, , tz] of bare) { solid(tx - 0.2, tx + 0.2, tz - 0.2, tz + 0.2, 3); shadow(tx, tz, 1.8); }
   }
   // ---------- lived in: fires, tents and tarps, people about, a dog ----------
-  const fires = [], folk = [], flameT = paint(32, 48, (u, v) => { const k = Math.max(0, 1 - Math.abs(u - 0.5) * (2.2 + (1 - v) * 2.6)); return [255, 120 + 110 * v * k, 40 * v, Math.min(1, k * 2.2 * v) * 255]; }, null, { card: true });
+  const folk = [], flameT = paint(32, 48, (u, v) => { const k = Math.max(0, 1 - Math.abs(u - 0.5) * (2.2 + (1 - v) * 2.6)); return [255, 120 + 110 * v * k, 40 * v, Math.min(1, k * 2.2 * v) * 255]; }, null, { card: true });
   const campfire = (x, z, o = {}) => {
     for (let i = 0; i < 9; i++) { const a = i / 9 * 6.283; block(x + Math.cos(a) * 0.52, 0, z + Math.sin(a) * 0.52, 0.2, 0.13 + (i % 3) * 0.03, 0.17, M.concrete, { rot: [0, -a, 0], tint: 0x8a8078, tile: 1 }); }
     for (let i = 0; i < 4; i++) rod(x, 0.13, z, 0.045, 0.75, M.bark, { rot: [PI / 2 - 0.22, i * 0.8, 0] }); block(x, 0, z, 0.8, 0.025, 0.8, M.dark, no);
@@ -306,7 +319,7 @@ export function buildTown(K) {
   return {
     update: (dt, t, at2) => { for (const f of moving) f(dt, t, at2); },
     bell, setRaid: (on) => { raid = on; dog.visible = !on; }, setPath: (f) => { findPath = f; }, refuge: DOOR,
-    fighters: folk.filter((f) => f.fight), setFighters: (l) => folk.filter((f) => f.fight).forEach((f, i) => { f.ext = l && l[i] || null; if (!f.ext) { f.n = undefined; f.swing = null; } }), indoors: (x, y, z) => (x > R.x0 - 0.3 && x < R.x1 + 0.3 && z > S.z0 && z < R.z1 && y < 0 ? Math.min(1, -y / 2) : 0),
+    fighters: folk.filter((f) => f.fight), setFighters: (l) => folk.filter((f) => f.fight).forEach((f, i) => { f.ext = l && l[i] || null; if (!f.ext) { f.n = undefined; f.swing = null; } }), stores, indoors: (x, y, z) => (y > -1 && x > 17.1 && x < 24.9 && z > 35.1 && z < 44.5 ? 0.6 : x > R.x0 - 0.3 && x < R.x1 + 0.3 && z > S.z0 && z < R.z1 && y < 0 ? Math.min(1, -y / 2) : 0),
     setFood: (n) => sacks.forEach((m, i) => { m.visible = n > i * 10; }), setPlaque,
     setStash: (s) => stash.forEach((m) => { m.visible = (m.userData.food ? s.food : s.supplies) > m.userData.k; }),
   };
