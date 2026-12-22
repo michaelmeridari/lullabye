@@ -6,7 +6,7 @@
 //   F.update(dt, t, { x, z, m, out: ±1, yaw }) → 'step' when it has moved     (null: nobody's straying)
 //   F.take(x, z, out)  F.taking (seconds, or -1)  F.face(v)  where its face is     F.pos
 import * as THREE from 'three';
-import { TEX, mat, loft, cross, card, paint, mottled, rng } from './art.js';
+import { TEX, mat, loft, cross, card, paint, noiseTile, rng } from './art.js';
 
 export const FOREST = { slow: 10, fast: 2.2, deep: 14, back: 6, stages: [0.12, 0.42, 0.7] };
 export function straying(m, over, dt) {
@@ -17,8 +17,20 @@ export function straying(m, over, dt) {
 export function createForester(scene, groundY, clear = () => true) {
   const PI = Math.PI, root = new THREE.Group(), r = rng(91); root.visible = false; scene.add(root);
   const bark = mat({ map: TEX.bark(), color: 0xd0c4b4, vertexColors: true }), moss = mat({ map: TEX.bark(), color: 0x94986e, vertexColors: true });
-  // a mask: a slice of pale birch with the eyes burnt through, and no mouth
-  const mask = mat({ emissive: 0x3a362e, map: paint(32, 48, mottled(0xb8b0a0, { seed: 5, amt: 0.3, grain: 0.1 }), (g) => { g.fillStyle = '#0c0907'; g.beginPath(); g.ellipse(11, 20, 3.4, 5.5, 0.12, 0, 7); g.ellipse(21, 20, 3.4, 5.5, -0.12, 0, 7); g.fill(); g.fillStyle = 'rgba(20,14,10,0.7)'; for (const [x, y, h] of [[10, 25, 13], [21, 25, 17], [15, 5, 6]]) g.fillRect(x, y, 1, h); g.fillStyle = 'rgba(40,34,28,0.7)'; for (let i = 0; i < 9; i++) g.fillRect(r() * 28, r() * 46, 2 + r() * 5, 1); }) });
+  // a face: a piece of old birch bark, bent round the head and split down one side, gone green at the edges. The eyes
+  // are holes, and there's nothing behind them
+  const N = noiseTile(37), at = (u, v) => { const y = v * 2 - 1, x = (u * 2 - 1) / (0.5 + 0.46 * Math.sqrt(Math.max(0, 1 - Math.pow(Math.abs(y + 0.14) / 1.16, 2.4))) - Math.max(0, y - 0.1) * 0.3); return [x, y]; };
+  const skin = paint(64, 96, (u, v) => {
+    const [x, y] = at(u, v), n = N.fbm(u * 0.9, v * 0.9, 5), rag = Math.max(Math.abs(x), Math.abs(y) * 1.02) + (n - 0.5) * 0.42 + (Math.sin(u * 61) * Math.sin(u * 23 + 2)) * 0.07 * Math.abs(y);
+    const eye = (cx, tilt) => { const a = (u - cx) * 64, b = (v - 0.4) * 96 - a * tilt; return Math.pow(a / 5.4, 2) + Math.pow(b / (6.2 + Math.sign(b) * 1.5), 2) + (n - 0.5) * 0.7; }, e = Math.min(eye(0.31, 0.32), eye(0.69, -0.32));
+    const split = Math.abs(u - 0.57 - Math.sin(v * 17) * 0.022 - (v - 0.5) * 0.08) < 0.014 + Math.max(0, v - 0.62) * 0.09 && v > 0.56;      // the split runs up from the chin: near enough a mouth
+    if (rag > 0.93 || e < 0.72 || split) return [0, 0, 0, 0];
+    const burnt = Math.max(0, 1 - (e - 0.72) / 1.5), edge = Math.max(0, (rag - 0.55) / 0.38), band = N.fbm(u * 0.25 + 0.3, v * 3.2, 4), g = 0.5 + n * 0.55, dark = (1 - burnt * 0.88) * (1 - edge * 0.45) * (band > 0.6 ? 0.42 : 1);
+    return [168 * g * dark + 8, (158 + edge * 14) * g * dark + 7, (138 - edge * 44) * g * dark + 5, 255];
+  }, null, { card: true });
+  const mask = card(skin, { emissive: 0x15130f, side: THREE.DoubleSide }), hollow = new THREE.MeshBasicMaterial({ color: 0x000000, fog: false });
+  // bent: far round at the sides, a brow that overhangs, cheekbones, a long chin coming forward
+  const bent = (() => { const g = new THREE.PlaneGeometry(1, 1, 8, 10), q = g.attributes.position; for (let k = 0; k < q.count; k++) { const u = q.getX(k) * 2, v = q.getY(k) * 2, a = u * 1.12, R = 0.225 - Math.max(0, -v) * 0.035 - Math.max(0, v - 0.4) * 0.05, brow = Math.exp(-Math.pow((v - 0.42) / 0.16, 2)) * 0.035, sock = Math.exp(-Math.pow((Math.abs(u) - 0.38) / 0.22, 2) - Math.pow((v - 0.18) / 0.2, 2)) * -0.035, cheek = Math.exp(-Math.pow((Math.abs(u) - 0.5) / 0.25, 2) - Math.pow((v + 0.14) / 0.2, 2)) * 0.028, nose = Math.exp(-Math.pow(u / 0.14, 2)) * Math.max(0, 0.3 - Math.abs(v + 0.02)) * 0.13, w = R + brow + sock + cheek + nose; q.setXYZ(k, Math.sin(a) * w, v * 0.37, Math.cos(a) * w - 0.02 + Math.max(0, -v - 0.4) * 0.05); } g.computeVertexNormals(); return g; })();
   const put = (p, g, m, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) => { const o = new THREE.Mesh(g, m); o.position.set(x, y, z); o.rotation.set(rx, ry, rz); p.add(o); return o; };
   const limb = (l, a, b) => loft([[0, a, a], [l * 0.3, a * 0.72, a * 0.8], [l * 0.55, a * 0.9, a * 0.85], [l, b, b]], { sides: 6, box: 1, shade: 0.3 });
   // legs like two young trees, a body like a third
@@ -28,7 +40,7 @@ export function createForester(scene, groundY, clear = () => true) {
   put(top, loft([[0, 0.2, 0.17], [0.4, 0.17, 0.15], [1.1, 0.34, 0.22], [1.6, 0.38, 0.22], [1.85, 0.16, 0.14], [2.2, 0.1, 0.1]], { sides: 8, box: 0.9, shade: 0.35 }), bark);
   put(top, loft([[0.9, 0.36, 0.25], [1.5, 0.43, 0.28], [1.75, 0.3, 0.2]], { sides: 7, box: 1, shade: 0.4 }), moss);
   const head = new THREE.Group(); head.position.set(0, 2.2, 0.06); top.add(head);
-  put(head, loft([[-0.1, 0.1, 0.1], [0.12, 0.19, 0.17], [0.45, 0.17, 0.16], [0.6, 0.07, 0.07]], { sides: 7, box: 0.9, shade: 0.4 }), bark); put(head, new THREE.PlaneGeometry(0.36, 0.56), mask, 0, 0.22, 0.19, 0.06);
+  put(head, loft([[-0.1, 0.1, 0.1], [0.12, 0.19, 0.17], [0.45, 0.17, 0.16], [0.6, 0.07, 0.07]], { sides: 7, box: 0.9, shade: 0.4 }), bark); put(head, bent, mask, 0, 0.23, 0.02, 0.06, 0, 0.05); put(head, loft([[-0.02, 0.12, 0.13], [0.2, 0.17, 0.175], [0.42, 0.15, 0.16], [0.5, 0.08, 0.09]], { sides: 9, box: 1, shade: 0 }), hollow, 0, 0, 0.005);
   for (const s of [-1, 1]) for (const [a, l, y] of [[0.55, 0.95, 0.5], [1.05, 0.7, 0.42], [0.2, 0.7, 0.55]]) put(head, limb(l, 0.045, 0.012), bark, s * 0.07, y, -0.02, -0.15, 0, -s * a); put(head, cross(1.7, 1.2), card(TEX.twigs(1), { color: 0x6a6258 }), 0, 0.55, -0.05);
   // arms that reach the ground, three joints, too many fingers
   const arms = [-1, 1].map((s) => { const a = new THREE.Group(); a.position.set(s * 0.36, 1.58, 0); top.add(a); put(a, limb(1.5, 0.095, 0.065), bark, 0, 0, 0, PI); const b = new THREE.Group(); b.position.y = -1.45; a.add(b); put(b, limb(1.5, 0.075, 0.05), bark, 0, 0, 0, PI); const h = new THREE.Group(); h.position.y = -1.45; b.add(h); for (let i = 0; i < 5; i++) put(h, limb(0.62 + (i % 2) * 0.16, 0.028, 0.008), bark, (i - 2) * 0.035, 0, 0, PI + (i % 2 ? 0.2 : -0.1), 0, (i - 2) * 0.2); return { a, b, h, s }; });
