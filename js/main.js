@@ -134,6 +134,7 @@ function lookTarget() {
   const pos = new Map([[net.id, { x: me.x, z: me.z }]]);
   for (const r of net.remotes.values()) { const d = net.sample(r); if (d) pos.set(r.id, { x: d.x, z: d.z }); }
   if (M.attack && pos.has(M.attack.victim)) return pos.get(M.attack.victim);
+  if ((monsterView.mode === 'wail' || monsterView.mode === 'lock') && pos.has(monsterView.lk)) return pos.get(monsterView.lk);
   let best = null, bd = Infinity;
   for (const p of pos.values()) { const d = Math.hypot(p.x - monsterView.x, p.z - monsterView.z); if (d < bd) { bd = d; best = p; } }
   return best;
@@ -234,6 +235,11 @@ function onEvent(from, k, d) {
     if (d.id === net.id) { if (me.alive) eaten(); }
     else { const dd = Math.hypot(me.x - monsterView.x, me.z - monsterView.z); if (dd < 25) A.eaten(Math.max(0.15, 1 - dd / 25), voiceOf(d.id)); }
   }
+  else if (k === 'wail') {                               // she's locked on to someone, and everyone knows it
+    const dd = Math.hypot(me.x - monsterView.x, me.z - monsterView.z), near = Math.max(0, 1 - dd / 28); A.wail(monsterView.x, monsterView.z, dd);
+    if (me.alive && near > 0 && me.y > -1) { wailT = 2.4; wailG = near; me.sanity = Math.max(0, me.sanity - 10 * near); }
+  }
+  else if (k === 'notice' && d) { const v = shView[d.i]; if (v) snd('sh-groan', 'groan', 0.35, v); }
   else if (k === 'cache' && d) { const c = caches[d.i]; if (c) { c.taken = true; c.m.visible = false; } }
   else if (k === 'gate' && d) setGateState(d.s);
   else if (k === 'door' && d) setDoor(!!d.open);
@@ -710,7 +716,7 @@ function eerieStep(dt, players, noises, wopts) {
   if (!raid.on && raid.eerie && raid.eerie !== 'leave') raid.eerie = 'leave';
   if (!raid.eerie) return false;
   if (raid.eerie === 'leave' && L.z < -20) { raid.eerie = null; return false; }
-  const busy = L.mode === 'lock' || L.mode === 'grab';
+  const busy = L.mode === 'lock' || L.mode === 'wail' || L.mode === 'grab';
   const shut = W.gateShut() ? 'outer' : W.innerShut() ? 'inner' : null;
   if (raid.eerie !== 'leave' && shut && !busy) {
     const G = GATES_AT[shut];
@@ -884,7 +890,7 @@ function strike() {
 }
 
 // ---------- weight: hit-stop, camera kicks, blood ----------
-let hitStop = 0, lean = 0, insane = 0, insaneShown = -1, phantomT = 6;
+let wailT = 0, wailG = 0, hitStop = 0, lean = 0, insane = 0, insaneShown = -1, phantomT = 6;
 const camKick = { pitch: 0, roll: 0, yaw: 0 };
 function kick(pitch, roll) { camKick.pitch += pitch; camKick.roll += (Math.random() < 0.5 ? -1 : 1) * roll * 0.04; }
 const gore = [];
@@ -1398,7 +1404,7 @@ function frame() {
     const wopts = { isSafe: W.isSafe, canSee: W.canSee, collide: W.collide, path: W.path, bounds: W.bounds };
     if (enabled.lullaby) {
       if (!eerieStep(dt, players, noises, wopts)) for (const e of stepLullaby(L, dt, players, noises, { ...wopts, bounds: { ...W.bounds, z1: -1.8 } })) monsterCall(e);
-      if (!(raid.eerie && raid.smashT > 0)) monsterView = { x: L.x, z: L.z, face: L.face, mode: L.mode, victim: L.victim, speed: L.speed, tx: L.target?.x, tz: L.target?.z, on: 1 };
+      if (!(raid.eerie && raid.smashT > 0)) monsterView = { x: L.x, z: L.z, face: L.face, mode: L.mode, victim: L.victim, speed: L.speed, lk: L.lockId, tx: L.target?.x, tz: L.target?.z, on: 1 };
     } else monsterView = { x: 0, z: -500, face: 0, mode: 'drift', on: 0 };
     if (enabled.shambler) PACKS.forEach(({ P }, pi) => { const mem = SHS.filter((S) => S.pack === pi); if (!mem.some((S) => S.raid)) stepPack(P, mem, dt, Math.random, W.bounds, roadX); });
     if (enabled.shambler) {
@@ -1433,6 +1439,7 @@ function frame() {
       for (const e of stepShambler(S, dt, pl, ns, o)) {
         if (e.k === 'slam') { if (S.bash) { bashGate(S.bash, S); S.bash = null; } else { shamblerCall({ k: 'slam', d: { i, x: +e.x.toFixed(2), z: +e.z.toFixed(2), y: yy, face: +e.face.toFixed(3) } }); if (S.raid && yy > -0.6) { const D = folkUp.filter((q) => inSlam(e, q.x, q.z)).sort((p, q) => Math.hypot(p.x - e.x, p.z - e.z) - Math.hypot(q.x - e.x, q.z - e.z))[0]; if (D && hurtDefender(D)) shamblerCall({ k: 'nfall', d: { x: +D.x.toFixed(1), z: +D.z.toFixed(1) } }); } } }
         if (e.k === 'limb') shamblerCall({ k: 'limb', d: { i, limb: e.limb } });
+        if (e.k === 'notice') shamblerCall({ k: 'notice', d: { i } });
         if (e.k === 'clutch') shamblerCall({ k: 'clutch', d: { i, x: +e.x.toFixed(2), z: +e.z.toFixed(2), y: yy, face: +e.face.toFixed(3) } });
         // the wail wakes the pack, and carries far enough to bring the Lullaby (to whoever they spotted)
         if (e.k === 'alert') { shamblerCall({ k: 'alert', d: { i } }); alertPack(SHS, S, e.target); makeNoise(S.x, S.z, NOISE.wail, e.target.id); }
@@ -1512,7 +1519,7 @@ function frame() {
   }
 
   // ---- held by it: lifted, dropped, eaten ----
-  let camY = me.crouch ? 1.05 : 1.55, shake = me.hurtT * 0.15 + (me.clutch ? 0.025 : 0), roll = 0;
+  let camY = me.crouch ? 1.05 : 1.55, shake = me.hurtT * 0.15 + (me.clutch ? 0.025 : 0) + (wailT > 0 ? 0.07 * wailG * Math.min(1, wailT) : 0), roll = 0; wailT = Math.max(0, wailT - rawDt);
   if (!me.alive && me.cause && me.cause !== 'lullaby') {   // beaten down: you fall
     me.deadT += dt; const k = Math.min(1, me.deadT / 0.7);
     camY = 1.55 - k * 1.3; roll = k * 1.1;

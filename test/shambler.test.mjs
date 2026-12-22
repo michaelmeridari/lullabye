@@ -14,6 +14,8 @@ test('it sees someone moving nearby and comes for them', () => {
   const S = createShambler(0, -30);
   const p = { id: 'a', x: 0, z: -37, moving: true, alive: true };
   run(S, 0.2, [p]);
+  assert.equal(S.mode, 'notice', 'first it stops and looks');
+  run(S, SH.notice + SH.noticeVary, [p]);
   assert.equal(S.mode, 'chase');
   run(S, 2, [p]);
   assert.ok(S.z < -31, 'it moved towards them');
@@ -30,7 +32,7 @@ test('it does not see someone standing still a way off, or crouched still closer
 test('close up it winds up, then slams, then is open while it recovers', () => {
   const S = createShambler(0, -30);
   const p = { id: 'a', x: 0, z: -31.3, moving: true, alive: true };
-  const ev = run(S, SH.windup + 0.4, [p]).filter((e) => e.k === 'slam');
+  const ev = run(S, SH.noticeClose + SH.windup + 0.4, [p]).filter((e) => e.k === 'slam');
   assert.equal(ev.length, 1);
   assert.equal(S.mode, 'recover');
   assert.ok(inSlam(ev[0], p.x, p.z), 'standing still in front of it, you get hit');
@@ -41,7 +43,7 @@ test('a hit in its wind-up staggers it and there is no swipe', () => {
   const S = createShambler(0, -30);
   S.hp = 1000;
   const p = { id: 'a', x: 0, z: -31.3, moving: true, alive: true };
-  run(S, 0.3, [p]);
+  run(S, SH.noticeClose + 0.3, [p]);
   assert.equal(S.mode, 'windup');
   hitShambler(S, 10, false, 'a');
   assert.equal(S.mode, 'stagger');
@@ -109,12 +111,13 @@ test('they do not stand inside each other', () => {
 
 test('spotting someone makes it wail, and its pack comes too', () => {
   const all = [createShambler(0, -30, 1), createShambler(2, -30, 1), createShambler(10, -60, 2)];
-  const ev = stepShambler(all[0], 0.05, [{ id: 'a', x: 0, z: -36, moving: true, alive: true }], [], opts);
+  const ev = run(all[0], SH.notice + SH.noticeVary + 0.2, [{ id: 'a', x: 0, z: -36, moving: true, alive: true }]);
   const alert = ev.find((e) => e.k === 'alert');
   assert.ok(alert);
   const woke = alertPack(all, all[0], alert.target);
   assert.deepEqual(woke, [all[1]], 'its pack-mate wakes; the far-off one of another pack does not');
-  assert.equal(all[1].mode, 'chase');
+  assert.equal(all[1].mode, 'notice');
+  run(all[1], 1); assert.equal(all[1].mode, 'chase');
 });
 
 test('a hit shoves it back', () => {
@@ -126,7 +129,7 @@ test('a hit shoves it back', () => {
 test('once you are inside town they give up and go back out', () => {
   const S = createShambler(0, -12);
   const p = { id: 'a', x: 0, z: -15, moving: true, alive: true };
-  run(S, 0.2, [p]);
+  run(S, 1.2, [p]);
   assert.equal(S.mode, 'chase');
   p.z = 3;                                   // through the gate
   run(S, 0.2, [p]);
@@ -146,12 +149,12 @@ test('once hunting, it spots someone standing still further off', () => {
 test('a grabber grabs only when another is close; alone it swipes', () => {
   const p = { id: 'a', x: 0, z: -31.3, moving: true, alive: true };
   const G = createShambler(0, -30); G.grabber = true;
-  run(G, 0.2, [p]);
+  run(G, SH.noticeClose + 0.2, [p]);
   assert.equal(G.mode, 'windup', 'alone: a normal swipe');
   const G2 = createShambler(0, -30); G2.grabber = true;
   const mate = createShambler(1.5, -33); mate.mode = 'chase';
   const ev = [];
-  for (let t = 0; t < 0.8; t += 0.05) ev.push(...stepShambler(G2, 0.05, [p], [], { ...opts, others: [G2, mate] }));
+  for (let t = 0; t < SH.noticeClose + 0.8; t += 0.05) ev.push(...stepShambler(G2, 0.05, [p], [], { ...opts, others: [G2, mate] }));
   assert.ok(ev.some((e) => e.k === 'clutch'), 'with a friend near: it grabs');
   assert.equal(G2.mode, 'hold');
   assert.ok(inGrab(ev.find((e) => e.k === 'clutch'), p.x, p.z));
@@ -219,7 +222,7 @@ test('limbs come off: forearm or whole arm, and a one-armed one cannot grab', ()
   const G = createShambler(0, -30); G.grabber = true; loseLimb(G, () => 0);   // loses its left forearm
   const p = { id: 'a', x: 0, z: -31.3, moving: true, alive: true };
   const mate = createShambler(1.5, -33); mate.mode = 'chase';
-  for (let t = 0; t < 0.3; t += 0.05) stepShambler(G, 0.05, [p], [], { ...opts, others: [G, mate] });
+  for (let t = 0; t < SH.noticeClose + 0.3; t += 0.05) stepShambler(G, 0.05, [p], [], { ...opts, others: [G, mate] });
   assert.equal(G.mode, 'windup', 'one arm: it swipes instead');
 });
 
@@ -245,4 +248,15 @@ test('a route to somewhere it no longer wants to go is dropped', () => {
   S.route = [{ x: -20, z: 0 }]; S.routeTo = { x: -20, z: 0 }; S.routeAt = 0;
   for (let i = 0; i < 10; i++) stepShambler(S, 0.1, [], [], { goal: () => ({ x: 10, z: 0 }), path: () => null });
   assert.ok(S.x > 0, `went the new way (x ${S.x.toFixed(2)})`);
+});
+
+test('you can come up behind it: it sees well ahead, half as far to the side, hardly at all behind', () => {
+  const sees = (x, z, crouch = false) => { const S = createShambler(0, -30); S.face = Math.PI; S.wander = { x: 0, z: -30 }; stepShambler(S, 0.05, [{ id: 'a', x, z, moving: true, crouch, alive: true }], [], opts); return S.mode === 'notice'; };
+  assert.ok(sees(0, -46), '16 m ahead'); assert.ok(!sees(12, -30), '12 m to the side'); assert.ok(sees(8, -30), '8 m to the side');
+  assert.ok(!sees(0, -25), '5 m behind'); assert.ok(!sees(0, -28, true), 'crouched 2 m behind'); assert.ok(sees(0, -28.5), 'walking right up behind it');
+});
+test('a noise makes it stop and turn before it goes to look', () => {
+  const S = createShambler(0, -30); S.face = Math.PI; stepShambler(S, 0.05, [], [{ x: 6, z: -30, r: 15, by: 'a' }], opts); assert.equal(S.mode, 'notice');
+  const x = S.x; for (let t = 0; t < 0.7; t += 0.05) stepShambler(S, 0.05, [], [], opts); assert.equal(S.x, x); assert.ok(Math.abs(S.face - Math.PI / 2) < 0.4);
+  for (let t = 0; t < 2; t += 0.05) stepShambler(S, 0.05, [], [], opts); assert.ok(S.x > 0.5);
 });

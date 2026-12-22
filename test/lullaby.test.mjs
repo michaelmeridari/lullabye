@@ -34,7 +34,7 @@ test('after listening it hunts towards the last noise, not towards you', () => {
 test('repeated noise from one player locks it on, and silence breaks the lock', () => {
   const L = createLullaby(0, -30);
   const p = { id: 'a', x: 0, z: -45, moving: false, alive: true };
-  run(L, 3, [p], (t) => (Math.abs(t % 0.5) < 0.05 ? [{ x: p.x, z: p.z, r: 15, by: 'a' }] : []));
+  run(L, 3 + RULES.wailQuiet + RULES.wailCry, [p], (t) => (Math.abs(t % 0.5) < 0.05 ? [{ x: p.x, z: p.z, r: 15, by: 'a' }] : []));
   assert.equal(L.mode, 'lock');
   assert.equal(L.lockId, 'a');
   p.x = 25; p.z = -10;               // gone quiet and far away
@@ -96,14 +96,15 @@ test('it cannot see you through a wall', () => {
   const L = createLullaby(0, 0);
   stepLullaby(L, 0.05, [{ id: 'a', x: 0, z: 4, moving: true, alive: true }], [], { ...opts, isSafe: () => false, canSee: wall });
   assert.equal(L.mode, 'drift');
+  L.face = Math.PI;                              // (facing them)
   stepLullaby(L, 0.05, [{ id: 'a', x: 0, z: -4, moving: true, alive: true }], [], { ...opts, isSafe: () => false, canSee: wall });
   assert.equal(L.mode, 'listen');
 });
 
 test('a crouch-walk in the open is only seen close', () => {
-  const L = createLullaby(0, -30);
+  const L = createLullaby(0, -30); L.face = Math.PI;
   stepLullaby(L, 0.05, [{ id: 'a', x: 0, z: -40.5, moving: true, crouch: true, alive: true }], [], opts);
-  assert.equal(L.mode, 'drift');
+  assert.equal(L.mode, 'drift'); L.face = Math.PI;
   stepLullaby(L, 0.05, [{ id: 'a', x: 0, z: -39.5, moving: true, crouch: true, alive: true }], [], opts);
   assert.equal(L.mode, 'listen');
 });
@@ -182,4 +183,16 @@ test('once everyone it was after is safe in town, it goes back to where it first
   let back = null;
   for (let i = 0; i < 400 && !back; i++) { stepLullaby(L, 0.1, [p], [], { isSafe: safe }); if (L.mode === 'drift') back = { x: L.x, z: L.z }; }
   assert.ok(back && back.z < -35, `went back out (z ${back ? back.z.toFixed(1) : 'never gave up'})`);   // (then it wanders, anywhere)
+});
+
+test('locking on, she goes quiet, wails once, then comes; and not again until it has worn off', () => {
+  const L = createLullaby(0, -30), p = { id: 'a', x: 0, z: -42, moving: true, alive: true }, ev = []; L.mode = 'hunt'; L.target = { x: 0, z: -42 }; L.face = Math.PI;
+  const go = (s) => { for (let t = 0; t < s; t += 0.05) ev.push(...stepLullaby(L, 0.05, [p], [], opts)); };
+  go(0.1); assert.equal(L.mode, 'wail'); const z = L.z; go(RULES.wailQuiet - 0.2); assert.equal(ev.length, 0, 'silence first');
+  go(0.4); assert.equal(ev.filter((e) => e.k === 'wail').length, 1); assert.equal(L.z, z, 'she stands still for it'); go(1); assert.equal(L.mode, 'lock');
+  L.mode = 'hunt'; L.t = 0; go(0.1); assert.equal(L.mode, 'lock', 'no second wail so soon');
+});
+test('behind her, she hardly sees you', () => {
+  const sees = (z) => { const L = createLullaby(0, -30); L.face = Math.PI; stepLullaby(L, 0.05, [{ id: 'a', x: 0, z, moving: true, alive: true }], [], opts); return L.mode === 'listen'; };
+  assert.ok(sees(-45), '15 m ahead'); assert.ok(!sees(-25), '5 m behind'); assert.ok(sees(-27.5), 'right behind her');
 });

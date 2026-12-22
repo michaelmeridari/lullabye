@@ -10,8 +10,10 @@
 //
 // Modes: drift (wanders, sings softly), listen (heard or glimpsed something: stops, goes quiet),
 // hunt (heads for where it last sensed you), lock (properly onto you: comes fast, in lurching
-// bursts), search (circles the spot, then drifts again), grab (holding someone up).
+// bursts), wail (just locked on: dead quiet, her head comes round to you, then the wail), search (circles the spot, then drifts again), grab (holding someone up).
 // All the numbers are starting values, to tune in testing.
+
+import { view } from './senses.js';
 
 export const RULES = {
   driftSpeed: 0.8, huntSpeed: 2.5,
@@ -26,6 +28,7 @@ export const RULES = {
   headStand: 1.6, headCrouch: 1.0,   // m: where your head is, standing and crouched (sight is checked eyes to head)
   sightLit: 27,             // m: further if you carry a light
   lockSenses: 3, lockWindow: 6,   // sensing the same player this often within this many s locks on
+  wailQuiet: 1.3, wailCry: 1.0, wailEvery: 60,   // s of silence, s she stands wailing before she comes, and s before she'll do it again
   reach: 1.5,               // m: within this while hunting or locked, it grabs you
   bump: 1.2,                // m: walking into it while it drifts makes it listen
   radius: 0.5,              // m: its body, for bumping into walls
@@ -62,7 +65,9 @@ export function stepLullaby(L, dt, players, noises, opts = {}) {
   for (const n of noises) if (!isSafe(n.x, n.z) && d2(L, n) <= n.r) fresh.push({ x: n.x, z: n.z, by: n.by, at: L.clock, seen: false });
   // it sees poorly: only movement, only close, and never through walls, rocks or trees
   const canSee = opts.canSee || (() => true);
-  for (const p of alive) if (p.moving && d2(L, p) <= (p.lit ? R.sightLit : p.crouch ? R.sightCrouch : R.sight) && canSee(L.x, L.z, p.x, p.z, p.crouch ? R.headCrouch : R.headStand, R.eye)) fresh.push({ x: p.x, z: p.z, by: p.id, at: L.clock, seen: true });
+  // best straight ahead, poorly to the side, hardly at all behind (unless she's already locked on to you)
+  const eyesOn = (p) => ((L.mode === 'lock' || L.mode === 'wail') && L.lockId === p.id && L.senses.some((s) => s.by === p.id && L.clock - s.at < 1) ? 1 : view(L.face, p.x - L.x, p.z - L.z));
+  for (const p of alive) if (p.moving && d2(L, p) <= (p.lit ? R.sightLit : p.crouch ? R.sightCrouch : R.sight) * eyesOn(p) && canSee(L.x, L.z, p.x, p.z, p.crouch ? R.headCrouch : R.headStand, R.eye)) fresh.push({ x: p.x, z: p.z, by: p.id, at: L.clock, seen: true });
   L.senses.push(...fresh);
   L.senses = L.senses.filter((s) => L.clock - s.at <= R.lockWindow);
   const last = fresh[fresh.length - 1];
@@ -119,7 +124,7 @@ export function stepLullaby(L, dt, players, noises, opts = {}) {
   };
 
   // everyone it was after has made it inside: it gives up, and goes back to where it first noticed them
-  if (!alive.length && !opts.noGiveUp && (L.mode === 'hunt' || L.mode === 'search' || L.mode === 'listen' || L.mode === 'lock')) {
+  if (!alive.length && !opts.noGiveUp && (L.mode === 'hunt' || L.mode === 'search' || L.mode === 'listen' || L.mode === 'lock' || L.mode === 'wail')) {
     if (!L.origin) L.origin = { x: L.x, z: Math.max(B.z0 + 5, L.z - 30) };    // (no spot to go back to: away from the walls)
     L.lockId = null; L.route = null; go('return');
   }
@@ -144,15 +149,26 @@ export function stepLullaby(L, dt, players, noises, opts = {}) {
     case 'listen':
       L.speed = 0;
       if (last) L.target = { x: last.x, z: last.z };
+      if (L.target) { let d = Math.atan2(L.target.x - L.x, L.target.z - L.z) - L.face; d = Math.atan2(Math.sin(d), Math.cos(d)); L.face += Math.max(-2.2 * dt, Math.min(2.2 * dt, d)); }   // turning to it, slowly
       if (L.t >= R.listenTime) go('hunt');
       break;
     case 'hunt': {
       if (last) L.target = { x: last.x, z: last.z };
       const lock = lockCandidate();
-      if (lock) { L.lockId = lock; go('lock'); break; }
+      if (lock) {
+        L.lockId = lock;
+        if (L.clock >= (L.wailAt || 0)) { L.wailAt = L.clock + R.wailEvery; L.cried = false; L.speed = 0; go('wail'); } else go('lock');
+        break;
+      }
       if (tryGrab()) break;
       // arrived, or stuck behind something for too long: search where it is
       if (!L.target || moveTo(L.target.x, L.target.z, R.huntSpeed) || L.t > R.huntTime) go('search');
+      break;
+    }
+    case 'wail': {
+      L.speed = 0;
+      if (!L.cried && L.t >= R.wailQuiet) { L.cried = true; ev.push({ k: 'wail', id: L.lockId }); }
+      if (L.t >= R.wailQuiet + R.wailCry) go('lock');     // (what she sensed before and during it still counts: hide well enough and she's lost you)
       break;
     }
     case 'lock': {
@@ -195,4 +211,4 @@ export function stepLullaby(L, dt, players, noises, opts = {}) {
 }
 
 // what the song should sound like: 0 calm .. 1 fully distorted (for the audio)
-export const menace = (L) => ({ drift: 0, listen: 0, search: 0.3, return: 0.2, hunt: 0.6, lock: 1, grab: 1 })[L.mode] ?? 0;
+export const menace = (L) => ({ drift: 0, listen: 0, search: 0.3, return: 0.2, hunt: 0.6, wail: 0, lock: 1, grab: 1 })[L.mode] ?? 0;

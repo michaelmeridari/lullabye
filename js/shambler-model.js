@@ -147,6 +147,7 @@ export function createShamblerModel(scene, seed = 1) {
       let lean = lean0 + moving * 0.12, armX = -1.25 - Math.sin(t * 1.3 + phase) * 0.1, armZ = 0.12, elbow = -0.2, sway = Math.sin(walk * 0.5) * 0.12 * moving + Math.sin(t * 0.7 + phase) * 0.04;
       let headX = 0.35, headZ = loll + Math.sin(t * 0.9 + phase) * 0.12, jawOpen = 0.1 + Math.max(0, Math.sin(t * 2.3 + phase)) * 0.1;
       if (v.mode === 'idle') { armX = -0.45 + Math.sin(t * 0.8 + phase) * 0.1; elbow = -0.35; headX = 0.6; }
+      if (v.mode === 'notice') { armX = -0.2; elbow = -0.25; headX = -0.12; }          // its head comes up
       if (v.mode === 'windup') {                       // the tell: rears back, both arms drawn up and back
         const k = ease(v.t / (SH.windup * 0.75));
         lean = lean0 - 0.45 * k; armX = -1.25 - 1.5 * k; armZ = 0.12 + 0.35 * k; elbow = -0.2 - 0.9 * k; headX = 0.35 - 0.5 * k; jawOpen = 0.1 + 0.25 * k;

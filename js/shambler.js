@@ -13,14 +13,17 @@
 //   alertPack(all, S, target) then sets the rest of its pack (and any close by) on them.
 //   stepPack(pack, dt, rand, bounds, roadX) moves a pack's roaming centre; members drift round it.
 //
-// Modes: idle (shuffles about near home), chase (after a player it senses), windup (arms up: the tell,
+// Modes: idle (shuffles about near home), notice (it stops, turns to what it heard or saw, and works it out), chase (after a player it senses), windup (arms up: the tell,
 // your cue to dodge), recover (after a slam: open to hits), stagger (a heavy hit broke its wind-up), dead.
+import { view } from './senses.js';
+
 export const SH = {
   hp: 55,                           // three quick hits, or a heavy one and a quick one
   shuffle: 0.45, chaseSpeed: 1.4,   // m/s: slower than your walk (1.6), so walking away works, slowly
   hear: 0.8,                        // it hears noises within this share of their radius
   sightStillHunting: 12,            // m: once it is after someone it is sharper: it spots you standing still within 12
   sight: 18, sightStill: 8,         // m: it sees you moving within 18 (better than the Lullaby), standing still within 8 (crouched: half)
+  notice: 0.55, noticeHeard: 0.8, noticeVary: 0.6, noticeClose: 0.35,   // s it stands working out what it saw / heard (plus up to `vary`); less if you're right on it
   forget: 8,                        // s without sensing anyone: it gives up and goes back to shuffling
   reach: 1.6,                       // m: starts its wind-up when you are this close
   windup: 0.75, recover: 0.9, stagger: 0.9,
@@ -66,11 +69,12 @@ export function stepShambler(S, dt, players, noises, opts = {}) {
   // senses: it sees better than the Lullaby (still things too, close up) and hears less well
   let seen = null, bestD = Infinity;
   for (const p of alive) {
-    const d = d2(S, p), range = (p.moving ? SH.sight : S.mode === 'idle' ? SH.sightStill : SH.sightStillHunting) * (p.crouch ? 0.5 : 1);
+    const d = d2(S, p), range = (p.moving ? SH.sight : S.mode === 'idle' ? SH.sightStill : SH.sightStillHunting) * (p.crouch ? 0.5 : 1)
+      // it sees best ahead of it; but it won't lose someone it's after just because it's stepping round something
+      * (S.mode !== 'idle' && S.mode !== 'notice' && S.target && S.target.id === p.id && S.clock - S.seenAt < 1 ? 1 : view(S.face, p.x - S.x, p.z - S.z));
     if (d <= range && d < bestD && canSee(S.x, S.z, p.x, p.z, p.crouch ? 1.0 : 1.6, 1.6)) { seen = p; bestD = d; }
   }
   if (seen) {
-    if (S.mode === 'idle') ev.push({ k: 'alert', target: { id: seen.id, x: seen.x, z: seen.z } });
     S.target = { id: seen.id, x: seen.x, z: seen.z }; S.seenAt = S.clock;
   }
   else for (const n of noises) if (!isSafe(n.x, n.z) && !safeIds.has(n.by) && d2(S, n) <= n.r * SH.hear && n.by !== 'sh') { S.target = { id: n.by, x: n.x, z: n.z }; S.seenAt = S.clock; }
@@ -100,7 +104,10 @@ export function stepShambler(S, dt, players, noises, opts = {}) {
   switch (S.mode) {
     case 'idle': {
       if ((opts.rand || Math.random)() < SH.rotOff * dt) { const l = loseLimb(S, opts.rand); if (l) ev.push({ k: 'limb', limb: l }); }
-      if (S.target && S.clock - S.seenAt < 0.1) { go('chase'); break; }
+      if (S.target && S.clock - S.seenAt < 0.1) {          // something: it stops and turns to it before it does anything
+        S.noticed = { seen: !!seen, shout: true, dur: seen && bestD < 3.5 ? SH.noticeClose : (seen ? SH.notice : SH.noticeHeard) + (opts.rand || Math.random)() * SH.noticeVary };
+        S.speed = 0; go('notice'); ev.push({ k: 'notice' }); break;
+      }
       // something it's been sent to do (a raid): head there rather than shuffle about
       const G = opts.goal && opts.goal(S);
       if (G) { moveTo(G.x, G.z, G.speed || SH.chaseSpeed); break; }
@@ -108,6 +115,13 @@ export function stepShambler(S, dt, players, noises, opts = {}) {
         const a = Math.sin(S.clock * 12.9898 + S.home.x) * 43758.5453, r = (a - Math.floor(a));
         S.wander = { x: S.home.x + Math.cos(r * 6.283) * 2.5, z: S.home.z + Math.sin(r * 6.283) * 2.5 }; S.stuck = 0;
       }
+      break;
+    }
+    case 'notice': {
+      const N = S.noticed || { dur: 0.5 }; S.speed = 0;
+      if (seen) N.seen = true;
+      if (S.target) turnTo(S.target.x, S.target.z, 5);
+      if (S.t >= N.dur) { if (N.seen && N.shout && S.target) ev.push({ k: 'alert', target: { ...S.target } }); S.noticed = null; S.seenAt = S.clock; go('chase'); }
       break;
     }
     case 'chase': {
@@ -200,7 +214,7 @@ export function hitShambler(S, dmg, heavy, by, fromX, fromZ, collide, how = {}) 
     S.mode = 'stagger'; S.t = 0;
     if (freed) out.push({ k: 'release' });
   }
-  else if (S.mode === 'idle') { S.mode = 'chase'; S.t = 0; }
+  else if (S.mode === 'idle' || S.mode === 'notice') { S.mode = 'chase'; S.t = 0; }
   return out;
 }
 
@@ -252,12 +266,12 @@ export function inSlam(e, px, pz) {
 }
 
 // One shambler's wail sets the rest of its pack, and any others close by, on the same target.
-export function alertPack(all, from, target) {
+export function alertPack(all, from, target, rand = Math.random) {
   const woke = [];
   for (const S of all) {
     if (S === from || S.mode === 'dead' || S.mode !== 'idle') continue;
     if (S.pack !== from.pack && Math.hypot(S.x - from.x, S.z - from.z) > SH.alertRange) continue;
-    S.target = { ...target }; S.seenAt = S.clock; S.mode = 'chase'; S.t = 0; woke.push(S);
+    S.target = { ...target }; S.seenAt = S.clock; S.mode = 'notice'; S.noticed = { seen: true, shout: false, dur: 0.25 + rand() * 0.7 }; S.speed = 0; S.t = 0; woke.push(S);   // heads come up one after another
   }
   return woke;
 }

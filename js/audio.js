@@ -24,7 +24,7 @@ export function songAt(slot) {
 }
 
 export function createAudio() {
-  let out = null, vol = 1;
+  let out = null, master = null, top = null, vol = 1;
   const lastTake = {};
   let ac = null, songIn, songOut, pan, lp, sfx, duck, sched, menace = 0, heart = 0, nextBeat = 0;
   const buf = {};
@@ -74,7 +74,11 @@ export function createAudio() {
   A.start = () => {
     if (ac) { ac.resume(); return; }
     ac = new (window.AudioContext || window.webkitAudioContext)();
-    out = ac.createGain(); out.gain.value = vol; out.connect(ac.destination);
+    master = ac.createGain(); master.gain.value = vol; master.connect(ac.destination);
+    // a ceiling over the lot: straight through up to 0.6, then bending over, so nothing ever goes past 0.92
+    top = ac.createWaveShaper(); { const n = 4097, c = new Float32Array(n); for (let i = 0; i < n; i++) { const x = (i / (n - 1) * 2 - 1) * 4, a = Math.abs(x); c[i] = Math.sign(x) * (a < 0.6 ? a : 0.6 + 0.32 * Math.tanh((a - 0.6) / 0.32)); } top.curve = c; }
+    const into = ac.createGain(); into.gain.value = 0.25; into.connect(top); top.connect(master); top = into;                 // (the curve covers four times full scale)
+    out = ac.createBiquadFilter(); out.type = 'lowpass'; out.frequency.value = 20000; out.Q.value = 0.3; out.connect(top);   // your ears: everything you hear goes through them
     songIn = ac.createGain(); lp = ac.createBiquadFilter(); songOut = ac.createGain();
     const dl = ac.createDelay(), fb = ac.createGain();
     lp.type = 'lowpass'; lp.frequency.value = 1400; dl.delayTime.value = 0.37; fb.gain.value = 0.4; songOut.gain.value = 0;
@@ -94,7 +98,7 @@ export function createAudio() {
         for (const l of live) { l.b.detune.setTargetAtTime(-menace * 130, ac.currentTime, 0.8); l.a.detune.setTargetAtTime(-menace * 25, ac.currentTime, 1.2); }     // sagging out of tune as she closes in
       }
     }, 120);
-    const names = ['ly-scream', 'ly-scream-f', 'ly-bite', 'ly-chew', 'ly-tear', 'ly-swallow', 'sh-moan', 'sh-alert', 'sh-groan', 'sh-die', 'sh-attack',
+    const names = ['ly-scream', 'ly-scream-f', 'ly-wail', 'ly-bite', 'ly-chew', 'ly-tear', 'ly-swallow', 'sh-moan', 'sh-alert', 'sh-groan', 'sh-die', 'sh-attack',
       'hit-pipe', 'hit-heavy', 'swing', 'claw-hit', 'block-hit', 'step-dirt', 'rummage', 'gate-winch', 'gate-slam', 'alarm-bell', 'trapdoor', 'gate-break'];
     for (const full of names) for (let k = 1; k <= 4; k++) {
       const n = full.startsWith('ly-') ? full.slice(3) : full;
@@ -108,7 +112,7 @@ export function createAudio() {
     if (!ac) return;
     const now = ac.currentTime, dist = Math.hypot(M.x - L.x, M.z - L.z);
     menace = Math.max(M.menace, Math.max(0, (12 - dist) / 12) * 0.6);     // close is wrong, whatever it's doing
-    const listening = M.mode === 'listen';                                 // the sudden quiet
+    const listening = M.mode === 'listen' || M.mode === 'wail';                                 // the sudden quiet
     // it swells steeply in the last 15 m, and pushes everything else down, so it cuts through a fight
     const near = Math.max(0, (15 - dist) / 15);
     const vol = listening ? 0.02 : Math.max(0, Math.min(0.9, (40 - dist) / 40)) * (0.35 + menace * 0.65) * (1 + 2.2 * near * near);
@@ -160,6 +164,22 @@ export function createAudio() {
     src.buffer = b; bp.type = 'bandpass'; bp.Q.value = 6; bp.frequency.setValueAtTime(2400, t0); bp.frequency.exponentialRampToValueAtTime(500, t0 + len);
     gn.gain.value = 0.9 * g; src.connect(bp); bp.connect(gn); gn.connect(sfx); src.start();
     for (const m of [61, 62, 66]) voice(m, t0, 1.6, (Math.random() - 0.5) * 60, 0.12 * g);
+  };
+
+  // the wail: as loud as anything gets close to (but held under a ceiling), carrying a long way; it leaves your ears
+  // ringing and the world muffled for a few seconds if you were near
+  A.wail = (x, z, dist) => {
+    if (!ac) return;
+    const takes = buf.wail, t = ac.currentTime, near = Math.max(0, 1 - dist / 28);
+    const g = ac.createGain(), lim = ac.createDynamicsCompressor(), p = ac.createPanner(), f = ac.createBiquadFilter(); lim.threshold.value = -14; lim.ratio.value = 20; lim.attack.value = 0.002;
+    g.gain.value = Math.max(0.05, 1.5 * Math.pow(Math.max(0, 1 - dist / 95), 1.6)); f.type = 'lowpass'; f.frequency.value = 1200 + 12000 * Math.max(0, 1 - dist / 60);
+    p.panningModel = 'HRTF'; p.rolloffFactor = 0; if (p.positionX) { p.positionX.value = x; p.positionY.value = 2.4; p.positionZ.value = z; } else p.setPosition(x, 2.4, z);
+    g.connect(f); f.connect(lim); lim.connect(p); p.connect(top);
+    if (takes && takes.length) { const s = ac.createBufferSource(); s.buffer = takes[Math.floor(Math.random() * takes.length)]; s.connect(g); s.start(t); } else A.screech(near);
+    if (near > 0.05) {
+      out.frequency.cancelScheduledValues(t); out.frequency.setValueAtTime(20000, t); out.frequency.exponentialRampToValueAtTime(Math.max(420, 3000 - 2600 * near), t + 0.25); out.frequency.setValueAtTime(Math.max(420, 3000 - 2600 * near), t + 2.6); out.frequency.exponentialRampToValueAtTime(20000, t + 6.5);
+      const o = ac.createOscillator(), og = ac.createGain(); o.frequency.value = 5200; og.gain.setValueAtTime(0.0001, t + 1.4); og.gain.exponentialRampToValueAtTime(0.03 * near, t + 2.6); og.gain.exponentialRampToValueAtTime(0.0001, t + 7); o.connect(og); og.connect(top); o.start(t); o.stop(t + 7.1);
+    }
   };
 
   // a footstep: a short filtered tap, louder when sprinting
@@ -233,7 +253,7 @@ export function createAudio() {
     s.start();
     return true;
   };
-  A.volume = (v) => { vol = v; if (out) out.gain.value = v; };
+  A.volume = (v) => { vol = v; if (master) master.gain.value = v; };
   A.setHeart = (h) => { heart = Math.max(0, Math.min(1, h)); };
   // a snatch of her song from somewhere she isn't (insanity): a few notes, from (x, z)
   A.phantom = (x, z, g = 0.5) => {
