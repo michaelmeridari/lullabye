@@ -13,6 +13,15 @@ const hz = (m) => 440 * Math.pow(2, (m - 69) / 12);
 
 // her song, sung (ElevenLabs, sounds/ly-song-*.mp3); A.song(key) picks one, A.sample(key) plays you a little of it.
 export const SONGS = { hum: 'Humming', ooh: 'Old folk song', broken: 'Broken voice', box: 'Music box' };
+// which one she's on, slot by slot (SLOT seconds each): all four in a random order, then again in another, never the
+// same twice running. It follows the town's clock, so everybody hears the same song at the same place in it.
+export const SLOT = 40;
+export function songAt(slot) {
+  const deal = (n) => { const l = Object.keys(SONGS); let r = (Math.abs(n) * 48271 + 11) % 2147483647; for (let i = l.length - 1; i > 0; i--) { r = (r * 16807 + 7) % 2147483647; const k = Math.floor(r / 2147483647 * (i + 1)); [l[i], l[k]] = [l[k], l[i]]; } return l; };
+  const n = Math.floor(slot / 4), l = deal(n), last = deal(n - 1)[3], prevFirst = l[0];
+  if (prevFirst === last) [l[0], l[1]] = [l[1], l[0]];
+  return l[slot - n * 4];
+}
 
 export function createAudio() {
   let out = null, vol = 1;
@@ -31,7 +40,7 @@ export function createAudio() {
   };
 
   // ---------- the sung ones ----------
-  const songs = {}; let song = 'hum', live = [], again = 0, second = null, sample = null;
+  const songs = {}; let song = 'all', live = [], slotOn = null, second = null, sample = null;
   const load = (k) => {
     if (!ac) return Promise.resolve(null);
     return songs[k] || (songs[k] = fetch(`sounds/ly-song-${k}-1.mp3`).then((r) => r.arrayBuffer()).then((b) => ac.decodeAudioData(b)).then((b) => {
@@ -41,23 +50,26 @@ export function createAudio() {
       return (songs[k].ready = { b, from: Math.max(0, on[0] * 0.05 - 0.05), to: Math.min(b.duration, on[on.length - 1] * 0.05 + 0.1), gain: 0.09 / rms });
     }).catch(() => { delete songs[k]; return null; }));
   };
-  const ready = () => songs[song] && songs[song].ready;
+  A.clock = () => Date.now() / 1000;                     // (the game puts the town's clock here)
+  const now4 = () => (song === 'all' ? songAt(Math.floor(A.clock() / SLOT)) : song);
+  const ready = (k = now4()) => (songs[k] && songs[k].ready) || null;
   const JOIN = 1.2;                                      // seconds the end of one time through runs under the start of the next
   // one time through: her own voice, and under it the second, out of tune, silent until she's after someone
-  const sing = (S, t) => {
-    const len = S.to - S.from, g = ac.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(S.gain, t + 0.5); g.gain.setValueAtTime(S.gain, t + len - JOIN); g.gain.linearRampToValueAtTime(0, t + len); g.connect(songIn);
-    const a = ac.createBufferSource(); a.buffer = S.b; a.connect(g); a.start(t, S.from, len);
-    const b = ac.createBufferSource(); b.buffer = S.b; b.connect(second); second.connect(songIn); b.start(t + 0.09, S.from, len - 0.1);
-    live.push({ a, b, g, end: t + len }); again = t + len - JOIN;
+  // (into: seconds since this slot began; she's picked up part way through if you've only just arrived)
+  const sing = (S, t, into) => {
+    const from = S.from + into, len = Math.max(0.5, Math.min(S.to - from, SLOT + JOIN - into)), g = ac.createGain(), out2 = Math.min(JOIN, len / 3); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(S.gain, t + Math.min(0.8, len / 3)); g.gain.setValueAtTime(S.gain, t + len - out2); g.gain.linearRampToValueAtTime(0, t + len); g.connect(songIn);
+    const a = ac.createBufferSource(); a.buffer = S.b; a.connect(g); a.start(t, from, len);
+    const b = ac.createBufferSource(), g2 = ac.createGain(); g2.gain.setValueAtTime(0, t); g2.gain.linearRampToValueAtTime(1, t + Math.min(0.8, len / 3)); g2.gain.setValueAtTime(1, t + len - out2); g2.gain.linearRampToValueAtTime(0, t + len); b.buffer = S.b; b.connect(g2); g2.connect(second); second.connect(songIn); b.start(t + 0.09, from, len);
+    live.push({ a, b, g, end: t + len });
   };
-  const hush = () => { for (const l of live) { l.g.gain.cancelScheduledValues(ac.currentTime); l.g.gain.setTargetAtTime(0, ac.currentTime, 0.1); l.a.stop(ac.currentTime + 0.6); l.b.stop(ac.currentTime + 0.05); } live = []; again = 0; };
-  A.song = (k) => { if (!SONGS[k] || k === song) return; if (ac) hush(); song = k; if (ac) { load(k); } };
+  const hush = () => { for (const l of live) { l.g.gain.cancelScheduledValues(ac.currentTime); l.g.gain.setTargetAtTime(0, ac.currentTime, 0.1); l.a.stop(ac.currentTime + 0.6); l.b.stop(ac.currentTime + 0.05); } live = []; slotOn = null; };
+  A.song = (k) => { if (k !== 'all' && !SONGS[k] || k === song) return; if (ac) hush(); song = k;  };
   A.sample = (k) => {
     if (!ac) return; if (sample) { sample.stop(); sample = null; }
     const play = (S) => { if (!S) return; const s2 = ac.createBufferSource(), g = ac.createGain(), t = ac.currentTime + 0.05; s2.buffer = S.b; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(S.gain * 1.6, t + 0.3); g.gain.setValueAtTime(S.gain * 1.6, t + 10); g.gain.linearRampToValueAtTime(0, t + 12); s2.connect(g); g.connect(out); s2.start(t, S.from, 12.1); sample = s2; };
     load(k).then(play);
   };
-  A.singing = () => ({ song, sung: !!ready(), live: live.length, second: second ? second.gain.value : 0 });
+  A.singing = () => ({ song, now: now4(), into: +(A.clock() % SLOT).toFixed(1), sung: !!ready(), live: live.length, second: second ? second.gain.value : 0 });
 
   A.start = () => {
     if (ac) { ac.resume(); return; }
@@ -70,18 +82,19 @@ export function createAudio() {
     pan = ac.createPanner(); pan.panningModel = 'HRTF'; pan.distanceModel = 'linear'; pan.rolloffFactor = 0;
     const cap = ac.createDynamicsCompressor(); cap.threshold.value = -9; cap.ratio.value = 10;     // close to, loud, but never torn
     songOut.connect(cap); cap.connect(pan); pan.connect(out);
-    second = ac.createGain(); second.gain.value = 0; load(song);
+    second = ac.createGain(); second.gain.value = 0; for (const k in SONGS) load(k);
     sfx = ac.createDynamicsCompressor(); sfx.threshold.value = -12; sfx.ratio.value = 12;
     duck = ac.createGain(); sfx.connect(duck); duck.connect(out);   // everything but the song: pushed down when she's close
     sched = setInterval(() => {
       const S = ready();
       if (S) {
-        live = live.filter((l) => l.end > ac.currentTime); if (ac.currentTime + 0.6 > again) sing(S, Math.max(ac.currentTime + 0.05, again));
+        live = live.filter((l) => l.end > ac.currentTime); const c = A.clock(), slot = Math.floor(c / SLOT);
+        if (slotOn !== slot) { slotOn = slot; sing(S, ac.currentTime + 0.05, c - slot * SLOT); }
         second.gain.setTargetAtTime(menace > 0.05 ? S.gain * (0.25 + menace * 0.6) : 0, ac.currentTime, 0.6);
         for (const l of live) { l.b.detune.setTargetAtTime(-menace * 130, ac.currentTime, 0.8); l.a.detune.setTargetAtTime(-menace * 25, ac.currentTime, 1.2); }     // sagging out of tune as she closes in
       }
     }, 120);
-    const names = ['ly-scream', 'ly-bite', 'ly-chew', 'ly-tear', 'ly-swallow', 'sh-moan', 'sh-alert', 'sh-groan', 'sh-die', 'sh-attack',
+    const names = ['ly-scream', 'ly-scream-f', 'ly-bite', 'ly-chew', 'ly-tear', 'ly-swallow', 'sh-moan', 'sh-alert', 'sh-groan', 'sh-die', 'sh-attack',
       'hit-pipe', 'hit-heavy', 'swing', 'claw-hit', 'block-hit', 'step-dirt', 'rummage', 'gate-winch', 'gate-slam', 'alarm-bell', 'trapdoor', 'gate-break'];
     for (const full of names) for (let k = 1; k <= 4; k++) {
       const n = full.startsWith('ly-') ? full.slice(3) : full;
@@ -132,10 +145,10 @@ export function createAudio() {
     s.connect(g); g.connect(sfx); s.start(t); if (cut) s.stop(t + cut + 0.05);
   };
   // g: 1 for the victim, less for someone watching from further off
-  A.eaten = (g = 1) => {
+  A.eaten = (g = 1, voice = 'm') => {          // voice: 'm' | 'f', whose scream it is
     if (!ac) return;
     const t = ac.currentTime;
-    clip('scream', t + 0.05, 0.55 * g, 0.62); clip('bite', t + 0.66, 1.3 * g); clip('tear', t + 0.95, 1.6 * g);
+    clip(voice === 'f' && buf['scream-f'] ? 'scream-f' : 'scream', t + 0.05, 0.55 * g, 0.62); clip('bite', t + 0.66, 1.3 * g); clip('tear', t + 0.95, 1.6 * g);
     clip('chew', t + 1.15, 1.3 * g, 1.2); clip('bite', t + 1.7, 0.9 * g); clip('swallow', t + 2.1, 1.4 * g);
   };
   // the shriek as the maw opens: a falling band of noise and a dissonant swell of the song's voice

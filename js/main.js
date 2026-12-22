@@ -149,6 +149,10 @@ const nameTag = (text) => {
 // how you look to the others: chosen on the title screen
 let myLook = localStorage.getItem('ly.look') || (Math.random() < 0.5 ? 'hood' : 'cap');
 for (const k of ['hood', 'cap']) { $('look-' + k).checked = myLook === k; $('look-' + k).addEventListener('change', () => { myLook = k; try { localStorage.setItem('ly.look', k); } catch {} }); }
+// and how you sound when she has you: a man's scream or a woman's (the others hear yours, you hear theirs)
+let myVoice = localStorage.getItem('ly.voice') === 'f' ? 'f' : 'm';
+for (const k of ['m', 'f']) { $('voice-' + k).checked = myVoice === k; $('voice-' + k).addEventListener('change', () => { myVoice = k; try { localStorage.setItem('ly.voice', k); } catch {} }); }
+const voiceOf = (id) => { if (id === net.id) return myVoice; const r = net.remotes.get(id), d = r && net.sample(r); return d && d.vc === 'f' ? 'f' : 'm'; };
 const remoteMesh = (r, look) => {
   let m = remoteMeshes.get(r.id);
   if (m && look && m.userData.p.kind !== look) { removeRemote(r.id); m = null; }
@@ -228,7 +232,7 @@ function onEvent(from, k, d) {
   else if (k === 'eat' && d) {
     M.eat();
     if (d.id === net.id) { if (me.alive) eaten(); }
-    else { const dd = Math.hypot(me.x - monsterView.x, me.z - monsterView.z); if (dd < 25) A.eaten(Math.max(0.15, 1 - dd / 25)); }
+    else { const dd = Math.hypot(me.x - monsterView.x, me.z - monsterView.z); if (dd < 25) A.eaten(Math.max(0.15, 1 - dd / 25), voiceOf(d.id)); }
   }
   else if (k === 'cache' && d) { const c = caches[d.i]; if (c) { c.taken = true; c.m.visible = false; } }
   else if (k === 'gate' && d) setGateState(d.s);
@@ -385,7 +389,7 @@ function grabbed() { me.held = 'lift'; me.heldT = 0; say('', 0.1); }
 function dropped() { me.held = 'fall'; me.heldT = 0; me.health = Math.max(5, me.health - 40); say('It dropped you. Run.'); }
 function eaten() {
   me.held = 'eaten'; me.heldT = 0;
-  A.eaten();
+  A.eaten(1, myVoice);
   die('lullaby');
 }
 function respawn() {
@@ -1256,9 +1260,9 @@ function setSky(s) { air.override = s; for (const k of ['', 'day', 'night', 'fog
 for (const k of ['', 'day', 'night', 'fog']) $('sky-' + (k || 'auto')).addEventListener('click', () => { setSky(k || null); net.event('sky', { s: k || null }); });
 
 // her song: picked by ear in the Esc menu (yours alone; it plays you a little of each)
-{ const pick = (k, hear) => { A.song(k); if (hear) A.sample(k); for (const q in SONGS) $('song-' + q).classList.toggle('on', q === k); try { localStorage.setItem('ly.song', k); } catch {} };
-  for (const k in SONGS) { const b = document.createElement('button'); b.type = 'button'; b.id = 'song-' + k; b.textContent = SONGS[k]; b.addEventListener('click', () => pick(k, true)); $('songs').append(b); }
-  let was = 'hum'; try { was = localStorage.getItem('ly.song') || 'hum'; } catch {} pick(SONGS[was] ? was : 'hum', false); }
+{ const PICKS = { all: 'All four, at random', ...SONGS }, pick = (k, hear) => { A.song(k); if (hear && k !== 'all') A.sample(k); for (const q in PICKS) $('song-' + q).classList.toggle('on', q === k); try { localStorage.setItem('ly.song2', k); } catch {} };
+  for (const k in PICKS) { const b = document.createElement('button'); b.type = 'button'; b.id = 'song-' + k; b.textContent = PICKS[k]; b.addEventListener('click', () => pick(k, true)); $('songs').append(b); }
+  let was = 'all'; try { was = localStorage.getItem('ly.song2') || 'all'; } catch {} pick(PICKS[was] ? was : 'all', false); A.clock = air.seconds; }
 
 // ---------- start ----------
 let started = false;
@@ -1553,7 +1557,7 @@ function frame() {
     if (m.userData.tagName !== r.name) { m.remove(m.userData.tag); m.userData.tag = nameTag(r.name); m.add(m.userData.tag); m.userData.tagName = r.name; }
   }
   for (let i = shadeN; i < shades.length; i++) shades[i].visible = false;
-  net.sendState({ x: +me.x.toFixed(2), y: +(me.y + (me.jh || 0)).toFixed(2), z: +me.z.toFixed(2), yaw: +me.yaw.toFixed(3), mv: moving ? 1 : 0, cr: me.crouch ? 1 : 0, alive: me.alive && me.held !== 'eaten', lk: myLook, bl: me.block ? 1 : 0, sw: me.swings || 0, sk: me.swingKind, wp: me.weapon, lt: me.light && me.alive ? 1 : 0, pt: +me.pitch.toFixed(2) });
+  net.sendState({ x: +me.x.toFixed(2), y: +(me.y + (me.jh || 0)).toFixed(2), z: +me.z.toFixed(2), yaw: +me.yaw.toFixed(3), mv: moving ? 1 : 0, cr: me.crouch ? 1 : 0, alive: me.alive && me.held !== 'eaten', lk: myLook, vc: myVoice, bl: me.block ? 1 : 0, sw: me.swings || 0, sk: me.swingKind, wp: me.weapon, lt: me.light && me.alive ? 1 : 0, pt: +me.pitch.toFixed(2) });
 
   // ---- camera ----
   // peeking: hold Q or E. Only your head leans out; your body (what monsters see) stays put.
