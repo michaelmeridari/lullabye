@@ -56,6 +56,16 @@ button:focus-visible,input:focus-visible{outline:2px solid #e4e6df;outline-offse
   #prompt { position: fixed; left: 50%; bottom: 7vh; transform: translateX(-50%); font: 15px/1.4 inherit; color: #d8d2bd; background: rgba(10,10,8,.5); padding: 4px 12px; opacity: 0; transition: opacity .15s; pointer-events: none; text-align: center; max-width: 90vw; }
   #prompt.on { opacity: 1; }
   .sky { display: flex; gap: 6px; flex-wrap: wrap; } .sky button { margin: 0; padding: 6px 10px; font-size: 13px; opacity: .6; } .sky button.on { opacity: 1; outline: 1px solid currentColor; }
+  .card:has(#dress) { max-width: 760px; }
+  .screen { overflow-y: auto; }
+  #dress { display: flex; gap: 22px; justify-content: center; align-items: flex-start; margin: 18px auto 0; text-align: left; }
+  #dress .figure { flex: none; text-align: center; } #dress canvas { display: block; width: 198px; height: 288px; image-rendering: pixelated; cursor: grab; touch-action: pan-y; background: radial-gradient(ellipse at 50% 62%, #34352d, #161815 72%); border: 1px solid #3a3d3a; border-radius: 6px; }
+  #dress .any { margin: 8px 0 0; width: 100%; min-height: 36px; font-size: 14px; }
+  #dress .rows { display: grid; gap: 7px; } #dress .row { display: grid; grid-template-columns: 92px 1fr; gap: 10px; align-items: center; } #dress .lab { color: #8c9088; font-size: 13px; }
+  #dress .opts { display: flex; flex-wrap: wrap; gap: 6px; } #dress .opts button { margin: 0; }
+  #dress .dot { width: 28px; height: 28px; min-height: 0; padding: 0; border-radius: 50%; border: 1px solid #0006; } #dress .dot.on { outline: 2px solid #e4e6df; outline-offset: 2px; }
+  #dress .chip { min-height: 30px; padding: 0 10px; font-size: 13px; opacity: .65; } #dress .chip.on { opacity: 1; outline: 1px solid #e4e6df; }
+  @media (max-width: 620px) { #dress { flex-direction: column; align-items: center; } #dress canvas { width: 154px; height: 224px; } }
 </style>
 </head>
 <body>
@@ -66,10 +76,7 @@ button:focus-visible,input:focus-visible{outline:2px solid #e4e6df;outline-offse
   <h1>Lulla<span>bye</span></h1>
   <p>Headphones on: the song tells you where she is.</p>
   <input id="name" maxlength="24" placeholder="Your name" autocomplete="off"><button id="enter" type="button">Enter</button>
-  <fieldset class="mods"><legend>You are</legend>
-    <label><input type="radio" name="look" id="look-hood"> Hooded parka, lantern</label>
-    <label><input type="radio" name="look" id="look-cap"> Work jacket, fur hat</label>
-  </fieldset>
+  <div id="dress"></div>
   <fieldset class="mods"><legend>Your voice</legend>
     <label><input type="radio" name="voice" id="voice-m"> A man's</label>
     <label><input type="radio" name="voice" id="voice-f"> A woman's</label>

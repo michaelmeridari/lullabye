@@ -25,6 +25,7 @@ export const roadX = (z) => { const u = Math.max(0, -z - PASSAGE); return Math.s
 // the shelter, under the yard, and its stairs up (x, z extents; floor height)
 const ROOM = { x0: 9.5, x1: 15.5, z0: 6, z1: 12, floor: -3 }, STAIR = { x0: 11.5, x1: 13.5, z0: 2, z1: 6 };
 const OUTPOST = { x: roadX(-(BLOCKS * BLOCK + 6)), z: -(BLOCKS * BLOCK + 6), r: 7 };
+export const FALLEN = { x: -20.5, z: -93, r: 7.5 };          // an outpost nobody holds any more, off the road to the west
 export const TOWN = { x0: -26, x1: 26, z0: 0, z1: 46 };   // inside the wall
 
 export function buildWorld(scene, air) {
@@ -37,10 +38,10 @@ export function buildWorld(scene, air) {
   const railZ = -68;
   const groundY = (x, z) => {
     if (z > -13) return z > -1 ? 0 : (N.fbm(x / 60 + 5, z / 60 + 5, 4) - 0.45) * 1.2 * c01((Math.abs(x) - 30) / 10);
-    const off = Math.abs(x - roadX(z)), away = c01((off - 3.6) / 5) * c01((-z - 14) / 8) * c01((Math.hypot(x - OUTPOST.x, z - OUTPOST.z) - 9) / 5) * c01((Math.abs(z - railZ) - 2.6) / 3), far = 1 + c01((off - 24) / 20) * 2;
+    const off = Math.abs(x - roadX(z)), away = c01((off - 3.6) / 5) * c01((-z - 14) / 8) * c01((Math.hypot(x - OUTPOST.x, z - OUTPOST.z) - 9) / 5) * c01((Math.hypot(x - FALLEN.x, z - FALLEN.z) - 9) / 5) * c01((Math.abs(z - railZ) - 2.6) / 3), far = 1 + c01((off - 24) / 20) * 2;
     return (N.fbm(x / 46 + 5, z / 46 + 5, 4) - 0.44) * 1.5 * far * away - 0.22 * Math.exp(-Math.pow((off - 2.9) / 0.6, 2)) * c01((-z - 16) / 5) * c01((Math.hypot(x - OUTPOST.x, z - OUTPOST.z) - 8) / 3) * c01((Math.abs(z - railZ) - 2.6) / 2);
   };
-  Object.assign(K, { roadX, groundY, PASSAGE, ROOM, STAIR, OUTPOST, TOWN, PW, BLOCK, BLOCKS, railZ, crates: stockCrates });
+  Object.assign(K, { roadX, groundY, PASSAGE, ROOM, STAIR, OUTPOST, FALLEN, TOWN, PW, BLOCK, BLOCKS, railZ, crates: stockCrates });
 
   // ---------- the wall and the gatehouse ----------
   const { x0: TX0, x1: TX1, z1: TZ1 } = TOWN;
@@ -173,7 +174,7 @@ export function buildWorld(scene, air) {
 
   const spots = {
     spawn: { x: 12.5, z: 10.5 }, shelter: { x: 12.5, z: 10.5 }, food: { x: 0, z: 11 }, shop: { x: -11, z: 10 }, buyStones: { x: -13.4, z: 5 }, buyBandage: { x: -13.4, z: 7 }, upGates: { x: -13.2, z: 18.6 }, upBackroom: { x: -10.75, z: 18.6 }, upStash: { x: -8.3, z: 18.6 },
-    plaque: { x: 11, z: 17 }, stash: { x: (ROOM.x0 + ROOM.x1) / 2, z: ROOM.z1 - 0.45 }, gate: { x: 0, z: -PASSAGE }, outpost: OUTPOST,
+    plaque: { x: 11, z: 17 }, stash: { x: (ROOM.x0 + ROOM.x1) / 2, z: ROOM.z1 - 0.45 }, gate: { x: 0, z: -PASSAGE }, outpost: OUTPOST, fallen: FALLEN,
   };
   const inPassage = (x, z) => Math.abs(x) < 1.0 && z > -PASSAGE - 0.15 && z <= 0.5;
   const isSafe = (x, z) => z > 0.5 || Math.hypot(x - OUTPOST.x, z - OUTPOST.z) < OUTPOST.r;
@@ -279,7 +280,7 @@ export function buildWorld(scene, air) {
   const onStairs = (x, z) => x > STAIR.x0 && x < STAIR.x1 && z > STAIR.z0 && z <= STAIR.z1;
   const blockAt = (z) => (z > 0 ? 0 : Math.min(BLOCKS, Math.ceil(-z / BLOCK)));
   T.setPath((ax, az, bx, bz) => path(ax, az, bx, bz, 0.35));
-  return { isSafe, isSafeLullaby, fighters: T.fighters, setFighters: T.setFighters, refuge: T.refuge, inPassage, collide, floorAt, canSee, path, boxes, spots, groundY, town: TOWN, update: (dt, t, at) => { T.update(dt, t, at); F.update(dt, t, at); }, indoors: T.indoors, fogAt: F.fogAt, setFood: T.setFood, setRaid: T.setRaid, bell: T.bell, setPlaque: T.setPlaque, setStash: T.setStash, setGate, setInner, spinWinch, PASSAGE, setStock: (k) => stockCrates.forEach((m, i) => { m.visible = i < k; }), setHatch, breakGate, mendGates, onStairs,
+  return { stores: F.stores, isSafe, isSafeLullaby, fighters: T.fighters, setFighters: T.setFighters, refuge: T.refuge, inPassage, collide, floorAt, canSee, path, boxes, spots, groundY, town: TOWN, update: (dt, t, at) => { T.update(dt, t, at); F.update(dt, t, at); }, indoors: T.indoors, fogAt: F.fogAt, setFood: T.setFood, setRaid: T.setRaid, bell: T.bell, setPlaque: T.setPlaque, setStash: T.setStash, setGate, setInner, spinWinch, PASSAGE, setStock: (k) => stockCrates.forEach((m, i) => { m.visible = i < k; }), setHatch, breakGate, mendGates, onStairs,
     gateShut: () => boxes.includes(gateBox), innerShut: () => boxes.includes(innerBox), hatchShut: () => hatchShut, broken,
     hatch: { top: { x: (STAIR.x0 + STAIR.x1) / 2, z: STAIR.z0 - 0.4 }, below: { x: (STAIR.x0 + STAIR.x1) / 2, z: STAIR.z0 + 2.6 }, inside: { x: (STAIR.x0 + STAIR.x1) / 2, z: STAIR.z0 + 2.0 } },
     winches: { inside: { x: 0.55, z: -PASSAGE + 0.75 }, outside: { x: 1.6, z: -PASSAGE - 1.35 }, townIn: { x: 0.55, z: -0.9 }, townOut: { x: 1.6, z: 0.95 } }, door: { x: 0, z: -0.1 }, blockAt, bounds: { x0: -30, x1: 30, z0: -BLOCKS * BLOCK, z1: -0.9 } };   // z1: right up to the wall

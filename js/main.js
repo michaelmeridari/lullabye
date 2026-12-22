@@ -14,9 +14,12 @@ import { createLullaby, stepLullaby, NOISE, RULES, menace } from './lullaby.js';
 import { createAudio, SONGS } from './audio.js';
 import { createLullaby as createLullabyModel } from './lullaby-art.js';
 import { createSurvivor, dressWorker } from './people.js';
+import { createDresser } from './dress.js';
+import { encode, decode, anyone, colour } from './looks.js';
 import { createShambler, stepShambler, hitShambler, inSlam, inGrab, alertPack, createPack, stepPack, separate, assignFlanks, shoveShambler, SH } from './shambler.js';
 import { createShamblerModel, updateDebris } from './shambler-model.js';
 import { roadX } from './world.js';
+import { STORES, fill } from './stores.js';
 import { createAir } from './air.js';
 import { createDefenders, stepDefenders, hurtDefender } from './defend.js';
 import { TEX, mat, blockGeo, loft, merge, paint, mottled } from './art.js';
@@ -57,7 +60,7 @@ const net = createNet({
     else if (k === 'died-offline') { plaque.push({ name: a, at: Date.now() }); W.setPlaque(plaque.map((p) => p.name)); }
     else if (k === 'monsters' && !net.isHost() && a) { remoteMonster = a.l || null; remoteSh = a.s || []; remoteFolk = a.f || null; }
     else if (k === 'ev') onEvent(a, b, c);
-    else if (k === 'join') { say(`${b} came through the gate.`); if (net.isHost() && air.override) net.event('sky', { s: air.override }); }
+    else if (k === 'join') { say(`${b} came through the gate.`); if (net.isHost()) { if (air.override) net.event('sky', { s: air.override }); net.event('csync', { t: caches.flatMap((c, i) => (c.taken ? [i] : [])).slice(0, 300) }); } }
     else if (k === 'bye') removeRemote(a);
     else if (k === 'welcome' && a) { air.setServerTime(a.now); if (a.town) loadTown(a.town); }
     else if (k === 'offline') say('Lost the town. Trying again...');
@@ -118,6 +121,7 @@ $('m-lullaby').checked = enabled.lullaby; $('m-shambler').checked = enabled.sham
 
 // ---------- shamblers: packs of three to five that roam the wild, moaning as they go ----------
 const PACKS = [[-44, 3], [-62, 4], [-80, 4], [-98, 5]].map(([z, n], i) => ({ P: createPack(roadX(z) + (i % 2 ? 7 : -7), z), n }));
+PACKS.push({ P: createPack(W.spots.fallen.x - 1, W.spots.fallen.z + 0.5), n: 5, stay: true });      // whoever held the other checkpoint, still there
 const SHS = [];
 PACKS.forEach(({ P, n }, pi) => { for (let k = 0; k < n; k++) { const a = k * 2.4; SHS.push(createShambler(P.x + Math.cos(a) * 1.6, P.z + Math.sin(a) * 1.6, pi)); } });
 SHS.forEach((S, i) => { S.grabber = i % 3 === 1; });   // about a third of them grab
@@ -148,18 +152,20 @@ const nameTag = (text) => {
   const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), depthWrite: false })); s.scale.set(1.6, 0.3, 1); return s;
 };
 // how you look to the others: chosen on the title screen
-let myLook = localStorage.getItem('ly.look') || (Math.random() < 0.5 ? 'hood' : 'cap');
-for (const k of ['hood', 'cap']) { $('look-' + k).checked = myLook === k; $('look-' + k).addEventListener('change', () => { myLook = k; try { localStorage.setItem('ly.look', k); } catch {} }); }
+let mine; { let was = null; try { was = localStorage.getItem('ly.dress') || localStorage.getItem('ly.look'); } catch {} mine = was ? decode(was) : anyone(); }
+let myLook = mine.kind, myDress = encode(mine.kind, mine.look), dressHands = () => {};
+const dresser = createDresser($('dress'), { get: () => mine, set: (kind, look) => { mine = { kind, look }; myLook = kind; myDress = encode(kind, look); try { localStorage.setItem('ly.dress', myDress); } catch {} dressHands(); } });
+dresser.show(true);
 // and how you sound when she has you: a man's scream or a woman's (the others hear yours, you hear theirs)
 let myVoice = localStorage.getItem('ly.voice') === 'f' ? 'f' : 'm';
 for (const k of ['m', 'f']) { $('voice-' + k).checked = myVoice === k; $('voice-' + k).addEventListener('change', () => { myVoice = k; try { localStorage.setItem('ly.voice', k); } catch {} }); }
 const voiceOf = (id) => { if (id === net.id) return myVoice; const r = net.remotes.get(id), d = r && net.sample(r); return d && d.vc === 'f' ? 'f' : 'm'; };
-const remoteMesh = (r, look) => {
+const remoteMesh = (r, look, code) => {
   let m = remoteMeshes.get(r.id);
-  if (m && look && m.userData.p.kind !== look) { removeRemote(r.id); m = null; }
+  if (m && look && (m.userData.p.kind !== look || code && m.userData.code !== code)) { removeRemote(r.id); m = null; }
   if (!m) {
-    const p = createSurvivor(scene, look || 'cap'); m = p.group; p.glass.color.setHex(0xd08a40);
-    m.userData = { p, tag: nameTag(r.name), tagName: r.name, low: 0, speed: 0, sw: null, swing: null }; m.userData.tag.position.y = 2.2; m.add(m.userData.tag); remoteMeshes.set(r.id, m);
+    const p = createSurvivor(scene, look || 'cap', null, code ? decode(code, look).look : null); m = p.group; p.glass.color.setHex(0xd08a40);
+    m.userData = { p, code, tag: nameTag(r.name), tagName: r.name, low: 0, speed: 0, sw: null, swing: null }; m.userData.tag.position.y = 2.2; m.add(m.userData.tag); remoteMeshes.set(r.id, m);
   }
   return m;
 };
@@ -198,13 +204,14 @@ function cacheModel(food, rarity, w, h, d) {
   const sh = new THREE.Mesh(shadowGeo, air.blobM); sh.scale.set(w * 2, 1, d * 2.4); sh.position.y = -h / 2 + 0.04; sh.renderOrder = 1; g.add(sh);
   return g;
 }
+const LOOSE = { food: { common: 'the sacks', uncommon: 'the crate of tins', rare: 'the cold box', er: 'the long red case' }, supplies: { common: 'the toolbox', uncommon: 'the steel case', rare: 'the banded case', er: 'the long red case' } };
 function addCache(x, z, food, rarity, need, total) {
   const R = RARITY[rarity], [w, h, d] = R.size;
   [x, z] = W.collide(x, z, 0.6);                          // never inside a wall or a wagon
   const m = cacheModel(food, rarity, w, h, d); m.position.set(x, W.groundY(x, z) + h / 2, z); m.rotation.y = (x * 7.3 + z * 3.1) % 3; scene.add(m);
   let glint = null;
   if (R.glint) { glint = new THREE.Sprite(new THREE.SpriteMaterial({ map: glintTex, transparent: true, depthWrite: false, opacity: 0, blending: THREE.AdditiveBlending })); glint.position.set(w * 0.3, h * 0.55, 0); glint.scale.setScalar(0.35 + 0.25 * R.glint); m.add(glint); }
-  caches.push({ m, x, z, food, rarity, need, total, prog: 0, got: 0, glint, taken: false });
+  caches.push({ m, name: LOOSE[food ? 'food' : 'supplies'][rarity], x, z, items: Array(total).fill(food ? 'food' : 'supplies'), rarity, need, total, prog: 0, got: 0, glint, taken: false });
 }
 {
   let s = 5; const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
@@ -215,6 +222,15 @@ function addCache(x, z, food, rarity, need, total) {
     addCache(x, z, food, rarity, span(R.time), Math.round(span(R.total)));
   }
 }
+// the ones that belong where they stand: shelves, a fridge, lockers, car boots (stores.js)
+{
+  let q = 23; const rnd = () => (q = (q * 16807) % 2147483647) / 2147483647;
+  for (const st of W.stores) { const S = STORES[st.kind], items = fill(st.kind, rnd); st.stock(items); caches.push({ st, name: S.name, x: st.at.x, z: st.at.z, items, rarity: 'common', need: S.time[0] + rnd() * (S.time[1] - S.time[0]), total: items.length, prog: 0, got: 0, k: 0, taken: false }); }
+}
+// a store stays where it is, standing open, and you can see what's left in it
+const stepStores = (dt) => { for (const c of caches) if (c.st) { const to = c.taken || c.prog > 0 ? 1 : 0; if (c.k !== to) { c.k += Math.sign(to - c.k) * Math.min(Math.abs(to - c.k), dt * 2.2); c.st.open(c.k * c.k * (3 - 2 * c.k)); } const left = c.taken ? 0 : c.total - c.got; if (c.left !== left) { c.left = left; c.st.show(left, c.total); } } };
+const nearestCache = () => { let b = null, d = 1.6; for (const c of caches) if (!c.taken) { const q = Math.hypot(me.x - c.x, me.z - c.z); if (q < d) { d = q; b = c; } } return b; };
+const emptied = (c) => { c.taken = true; if (c.m) c.m.visible = false; };
 const updateGlints = (t) => { for (const c of caches) if (c.glint && !c.taken) {
   const R = RARITY[c.rarity];
   c.glint.material.opacity = R.special ? 0.35 + 0.55 * Math.max(0, Math.sin(t * 2.3 + c.x)) * (Math.sin(t * 17 + c.z) > -0.6 ? 1 : 0.2)   // a restless flicker
@@ -240,7 +256,8 @@ function onEvent(from, k, d) {
     if (me.alive && near > 0 && me.y > -1) { wailT = 2.4; wailG = near; me.sanity = Math.max(0, me.sanity - 10 * near); }
   }
   else if (k === 'notice' && d) { const v = shView[d.i]; if (v) snd('sh-groan', 'groan', 0.35, v); }
-  else if (k === 'cache' && d) { const c = caches[d.i]; if (c) { c.taken = true; c.m.visible = false; } }
+  else if (k === 'cache' && d) { const c = caches[d.i]; if (c) emptied(c); }
+  else if (k === 'csync' && d) for (const i of d.t || []) if (caches[i]) emptied(caches[i]);
   else if (k === 'gate' && d) setGateState(d.s);
   else if (k === 'door' && d) setDoor(!!d.open);
   else if (k === 'cachep' && d) { const c = caches[d.i]; if (c && !c.taken) { c.prog = Math.max(c.prog, d.prog); c.got = Math.max(c.got, d.got); } }
@@ -387,7 +404,7 @@ function die(cause) {
   }
   const fullName = `${me.name}${generation > 1 ? ' ' + roman(generation) : ''}`;
   net.died(fullName);
-  setTimeout(() => { $('deadTitle').textContent = DEATHS[cause] || 'You died.'; $('dead').classList.add('on'); $('deadName').textContent = fullName; }, cause === 'lullaby' ? 600 : 1400);
+  setTimeout(() => { $('deadTitle').textContent = DEATHS[cause] || 'You died.'; $('dead').classList.add('on'); document.exitPointerLock?.(); $('dead').querySelector('.card').insertBefore($('dress'), $('again')); dresser.show(true); $('deadName').textContent = fullName; }, cause === 'lullaby' ? 600 : 1400);
 }
 
 // ---------- being grabbed, dropped, eaten ----------
@@ -402,7 +419,7 @@ function respawn() {
   generation++; localStorage.setItem('ly.gen', generation);
   Object.assign(me, { x: W.spots.spawn.x, z: W.spots.spawn.z, y: W.floorAt(W.spots.spawn.x, W.spots.spawn.z, -3), yaw: 0, pitch: 0, health: 100, hunger: 100, sanity: 100, supplies: 0, food: 0, stones: 3, bandages: 0, bandaging: null, alive: true, held: null, cause: null, atk: null, block: false, guard: 100, guardT: 0, dodge: null, clutch: null, loot: null, raidBorn: raid.on });
   setWeapon('pipe');   // a new generation starts with a pipe
-  $('dead').classList.remove('on');
+  $('dead').classList.remove('on'); dresser.show(false);
   say(`${me.name} ${roman(generation)} wakes in the shelter.`);
 }
 $('again').addEventListener('click', () => { respawn(); canvas.requestPointerLock?.(); });
@@ -457,6 +474,7 @@ const haul = (n, food) => `${n} ${food ? 'food' : n === 1 ? 'supply' : 'supplies
 // ---------- looting: hold F. You find things as you go: stay longer, get more, make more noise.
 // Let go and you keep what you found; the cache remembers how far it's been searched.
 const LOOT = { noiseFrom: 3, noiseTo: 12, every: 0.7 };   // m: the longer you dig, the further it carries
+const hauled = (g) => [g.food && haul(g.food, true), g.supplies && haul(g.supplies, false), g.bandage && `${g.bandage} bandage${g.bandage > 1 ? 's' : ''}`, g.stones && `${g.stones * 2} stones`].filter(Boolean).join(', ').replace(/, ([^,]*)$/, ' and $1') || 'nothing new';
 function lootStep(dt, moving) {
   const L = me.loot; if (!L) return;
   const c = L.c;
@@ -465,7 +483,7 @@ function lootStep(dt, moving) {
     if (!c.taken && c.prog > 0) net.event('cachep', { i: caches.indexOf(c), prog: +c.prog.toFixed(2), got: c.got });
   };
   if (c.taken) return stop('Someone got there first.');
-  if (!keys.has('f')) return stop(c.got ? `You leave it, with ${haul(L.gained, c.food)}.` : null);
+  if (!keys.has('f')) return stop(c.got ? `You leave it, with ${hauled(L.got)}.` : null);
   if (moving || me.atk || me.clutch || me.held || !me.alive || me.hurtT > 0.2) return stop('Interrupted.');
   c.prog = Math.min(c.need, c.prog + dt); L.noiseT -= dt;
   const f = c.prog / c.need;
@@ -473,17 +491,20 @@ function lootStep(dt, moving) {
   // what you've turned up so far
   const due = Math.round(c.total * f) - c.got;
   for (let k = 0; k < due; k++) {
-    if (me.food + me.supplies >= me.cap) { if (RARITY[c.rarity].special === 'axe' && me.weapon !== 'axe') break; return stop('Your pack is full.'); }   // (the axe: dig on for it)
-    c.got++; L.gained++; if (c.food) me.food++; else me.supplies++;
-    say(`${c.food ? 'Food' : 'Supplies'}: ${L.gained}`, 1);
+    const it = c.items[c.got] || 'supplies', gear = it === 'bandage' || it === 'stones';
+    if (it === 'bandage' && (me.bandages || 0) >= BANDAGE.max) { c.prog = Math.max(0, (c.got + 0.4) / c.total * c.need); return stop(`Bandages, but you're carrying ${BANDAGE.max} already.`); }   // left there for someone who needs them
+    if (!gear && me.food + me.supplies >= me.cap) { if (RARITY[c.rarity].special === 'axe' && me.weapon !== 'axe') break; return stop('Your pack is full.'); }   // (the axe: dig on for it)
+    c.got++; L.got[it] = (L.got[it] || 0) + 1;
+    if (it === 'food') me.food++; else if (it === 'bandage') me.bandages = (me.bandages || 0) + 1; else if (it === 'stones') me.stones += 2; else me.supplies++;
+    say(it === 'food' ? `Food: ${L.got.food}` : it === 'bandage' ? 'A bandage' : it === 'stones' ? 'Two good throwing stones' : `Supplies: ${L.got.supplies}`, 1);
   }
   $('loot').style.opacity = '1';
   $('loot').style.setProperty('--p', f);
   if (c.prog >= c.need) {
-    c.taken = true; c.m.visible = false; net.event('cache', { i: caches.indexOf(c) });
+    emptied(c); net.event('cache', { i: caches.indexOf(c) });
     const R = RARITY[c.rarity];
-    if (R.special === 'axe' && me.weapon !== 'axe') { setWeapon('axe'); stop(); say(`At the bottom: a fire axe. (${haul(L.gained, c.food)} too.)`, 4); snd('block-hit', 'block', 0.6); return; }
-    stop(); say(`Cleared it: ${haul(L.gained, c.food)}.`, 2);
+    if (R.special === 'axe' && me.weapon !== 'axe') { setWeapon('axe'); stop(); say(`At the bottom: a fire axe. (${hauled(L.got)} too.)`, 4); snd('block-hit', 'block', 0.6); return; }
+    stop(); say(`Cleared it: ${hauled(L.got)}.`, 2);
   }
 }
 
@@ -639,7 +660,7 @@ function raidView(S, players, noises) {
   return [view, heard];
 }
 function revive(S, i, x, z) {
-  Object.assign(S, createShambler(x, z, S.pack), { grabber: S.grabber, raid: raid.on ? 'go' : null, side: S.side, stolen: 0, y: 0, deadT: 0, route: null, stuck: 0, bash: null, stealT: undefined, circle: 0, flank: 0 });
+  Object.assign(S, createShambler(x, z, S.pack), { grabber: S.grabber, raid: raid.on && !PACKS[S.pack].stay ? 'go' : null, side: S.side, stolen: 0, y: 0, deadT: 0, route: null, stuck: 0, bash: null, stealT: undefined, circle: 0, flank: 0 });
   shModels[i].whole(); shamblerCall({ k: 'rise', d: { i } });
 }
 const nobodyNear = (x, z, r) => !someoneUnder((px, pz) => Math.hypot(px - x, pz - z) < r);
@@ -650,6 +671,7 @@ function toggleRaid() {
   if (!raid.on) {
     raid.t = 0;
     SHS.forEach((S, i) => {
+      if (PACKS[S.pack].stay) return;                 // they don't leave their post
       if (S.mode === 'dead') { const p = raidSpawn(); revive(S, i, p.x, p.z); }
       S.raid = 'go'; S.side = i % 2 ? 'food' : 'shop'; S.stolen = 0;
     });
@@ -941,13 +963,13 @@ function use() {
   const near = (p, r = 2.6) => Math.hypot(me.x - p.x, me.z - p.z) < r;
   if (useGatehouse()) return;
   if (useHatch()) return;
-  const c = caches.find((q) => !q.taken && near(q, 1.6));
+  const c = nearestCache();
   if (c) {
     const axeHere = RARITY[c.rarity].special === 'axe' && me.weapon !== 'axe';
-    if (me.food + me.supplies >= me.cap && !axeHere) { say('Your pack is full.'); return; }
+    if (me.food + me.supplies >= me.cap && !axeHere && !c.items.slice(c.got).some((q) => q === 'bandage' || q === 'stones')) { say('Your pack is full.'); return; }
     if (me.clutch || me.atk) return;
-    me.loot = { c, noiseT: 0.3, gained: 0 };
-    if (!c.prog) say(`A${c.rarity === 'uncommon' ? 'n' : ''} ${RARITY[c.rarity].name} cache.`, 1.5);
+    me.loot = { c, noiseT: 0.3, got: {} };
+    if (!c.prog && !c.st) say(`A${c.rarity === 'uncommon' ? 'n' : ''} ${RARITY[c.rarity].name} cache.`, 1.5);
     return;
   }
   if (near(W.spots.food, 3)) {
@@ -1091,9 +1113,10 @@ function bloodyPipe(heavy) {
   pipe = w(loft([[-0.375, 0.026, 0.026], [0.31, 0.026, 0.026], [0.315, 0.036, 0.036], [0.375, 0.036, 0.036]], { sides: 7, box: 1, shade: 0 }), mat({ map: TEX.rust(12), color: 0xb4b8b8, vertexColors: true }), 0, 0.3, 0);
   w(loft([[-0.09, 0.034, 0.034], [0.09, 0.033, 0.033]], { sides: 7, box: 1, shade: 0 }), mat({ map: paint(32, 32, (u, v, x, y) => ((x + y * 2) & 7) < 1 ? [24, 20, 16] : [66, 56, 44]), vertexColors: true }), 0, -0.02, 0);
   // the hand round it, and the sleeve behind
-  const glove = mat({ map: paint(32, 32, mottled(myLook === 'hood' ? 0x4a3828 : 0x6a6254, { seed: 36, amt: 0.35 })), vertexColors: true }), finger = loft([[-0.04, 0.012, 0.014], [0.04, 0.014, 0.016]], { sides: 5, shade: 0 }), parts = [[loft([[-0.055, 0.03, 0.045], [0.05, 0.034, 0.048]], { sides: 7, shade: 0.1 }), 0.03, -0.03, 0.02]];
+  const glove = mat({ vertexColors: true }), sleeve = mat({ vertexColors: true }), finger = loft([[-0.04, 0.012, 0.014], [0.04, 0.014, 0.016]], { sides: 5, shade: 0 }), parts = [[loft([[-0.055, 0.03, 0.045], [0.05, 0.034, 0.048]], { sides: 7, shade: 0.1 }), 0.03, -0.03, 0.02]];
   for (let i = 0; i < 4; i++) { parts.push([finger, -0.005, 0.02 - i * 0.027, -0.042, 0, 0.2, Math.PI / 2]); parts.push([finger, -0.045, 0.02 - i * 0.027, -0.01, 0, 1.35, Math.PI / 2]); } parts.push([finger, 0.0, 0.04, 0.045, 0.3, -0.5, 1.2]); w(merge(parts), glove, 0, 0, 0);
-  const sl = w(loft([[0, 0.05, 0.05], [0.03, 0.058, 0.058], [0.4, 0.075, 0.075]], { sides: 8, shade: 0 }), mat({ map: paint(32, 32, mottled(myLook === 'hood' ? 0x4b4d3a : 0x3d4a58, { seed: 33, amt: 0.35 })), vertexColors: true }), 0.05, -0.07, 0.06); sl.rotation.set(2.0, 0, 0.35);
+  const sl = w(loft([[0, 0.05, 0.05], [0.03, 0.058, 0.058], [0.4, 0.075, 0.075]], { sides: 8, shade: 0 }), sleeve, 0.05, -0.07, 0.06); sl.rotation.set(2.0, 0, 0.35);
+  dressHands = () => { for (const [m, c, seed] of [[glove, myLook === 'hood' ? 0x4a3828 : 0x6a6254, 36], [sleeve, colour(mine.look, 'coat'), 33]]) { if (m.map) m.map.dispose(); m.map = paint(32, 32, mottled(c, { seed, amt: 0.35 })); m.needsUpdate = true; } }; dressHands();        // your own sleeve, in your own coat's colour
 }
 weapon.position.set(0.32, -0.32, -0.55);
 onWeaponLayer(weapon);
@@ -1238,15 +1261,15 @@ function lights(dt, t, other) {
   }
   T2.intensity += (i2 - T2.intensity) * Math.min(1, dt * 18);
 }
-let gyS = 0; const groundUnder = (dt) => (gyS += (W.groundY(me.x, me.z) - gyS) * Math.min(1, dt * 12));      // the lie of the land, felt in your step
+let foundFallen = false, gyS = 0; const groundUnder = (dt) => (gyS += (W.groundY(me.x, me.z) - gyS) * Math.min(1, dt * 12));      // the lie of the land, felt in your step
 
 // ---------- what you could do here: a line at the bottom, now that nothing in the world has a label on it ----------
 let prompted = '';
 function prompt() {
   const near = (p, r) => Math.hypot(me.x - p.x, me.z - p.z) < r, S = W.spots, up = me.y > -0.5; let s = '';
   if (started && me.alive && !me.held && !me.clutch && !me.loot && !me.crank) {
-    const c = caches.find((q) => !q.taken && near(q, 1.6));
-    if (c) s = 'Hold F: search';
+    const c = nearestCache();
+    if (c) s = `Hold F: search ${c.name || ''}`;
     else if (up && near(S.buyStones, 1.2)) s = 'F: three stones, for 2 supplies';
     else if (up && near(S.buyBandage, 1.2)) s = 'F: a bandage, for 1 supply';
     else if (up && near(S.upGates, 1.3)) s = `F: stronger gates (${upgNote('gates')})`;
@@ -1279,7 +1302,7 @@ $('enter').addEventListener('click', () => {
   net.name = me.name;
   started = true;
   $('title').classList.add('gone');
-  A.start(); net.connect(); canvas.requestPointerLock?.();
+  dresser.show(false); A.start(); net.connect(); canvas.requestPointerLock?.();
   say(enabled.lullaby ? 'Gather food and supplies on the road. Keep quiet. Listen for the song.' : 'Gather food and supplies on the road. Keep quiet.', 5);
 });
 
@@ -1406,14 +1429,14 @@ function frame() {
       if (!eerieStep(dt, players, noises, wopts)) for (const e of stepLullaby(L, dt, players, noises, { ...wopts, bounds: { ...W.bounds, z1: -1.8 } })) monsterCall(e);
       if (!(raid.eerie && raid.smashT > 0)) monsterView = { x: L.x, z: L.z, face: L.face, mode: L.mode, victim: L.victim, speed: L.speed, lk: L.lockId, tx: L.target?.x, tz: L.target?.z, on: 1 };
     } else monsterView = { x: 0, z: -500, face: 0, mode: 'drift', on: 0 };
-    if (enabled.shambler) PACKS.forEach(({ P }, pi) => { const mem = SHS.filter((S) => S.pack === pi); if (!mem.some((S) => S.raid)) stepPack(P, mem, dt, Math.random, W.bounds, roadX); });
+    if (enabled.shambler) PACKS.forEach(({ P }, pi) => { const mem = SHS.filter((S) => S.pack === pi); if (!PACKS[pi].stay && !mem.some((S) => S.raid)) stepPack(P, mem, dt, Math.random, W.bounds, roadX); });
     if (enabled.shambler) {
       raidStep(dt);
       // the dead come back: after a minute, at their pack, out of anyone's sight (in a raid, quickly, down the road)
       SHS.forEach((S, i) => {
         S.deadT = S.mode === 'dead' ? (S.deadT || 0) + dt : 0;
         if (S.mode !== 'dead' || S.deadT < (raid.on ? RAID.back : RAID.respawn)) return;
-        const P = PACKS[S.pack].P, at = raid.on ? raidSpawn() : { x: P.x + (Math.random() - 0.5) * 3, z: P.z + (Math.random() - 0.5) * 3 };
+        const P = PACKS[S.pack].P, at = raid.on && !PACKS[S.pack].stay ? raidSpawn() : { x: P.x + (Math.random() - 0.5) * 3, z: P.z + (Math.random() - 0.5) * 3 };
         if (nobodyNear(at.x, at.z, 25)) revive(S, i, at.x, at.z);
       });
     }
@@ -1489,7 +1512,7 @@ function frame() {
     v.moanT -= dt;
     if (v.moanT <= 0) { v.moanT = (v.mode === 'idle' ? 7 : 3.5) + Math.random() * 7; if (Math.hypot(v.x - me.x, v.z - me.z) < 40) snd('sh-moan', 'groan', v.mode === 'idle' ? 0.6 : 0.9, v); }
   });
-  updateDebris(scene, dt); updateGlints(t);
+  updateDebris(scene, dt); updateGlints(t); stepStores(dt);
   for (let i = gore.length - 1; i >= 0; i--) {
     const g = gore[i]; g.life -= dt; g.vy -= 9 * dt;
     g.m.position.x += g.vx * dt; g.m.position.y = Math.max(0.02, g.m.position.y + g.vy * dt); g.m.position.z += g.vz * dt;
@@ -1543,7 +1566,7 @@ function frame() {
   let lightD = 40, lightOf = null;
   for (const r of net.remotes.values()) {
     const d = net.sample(r); if (!d) continue;
-    const m = remoteMesh(r, d.lk), U = m.userData; m.visible = d.alive !== false && !seeThings;
+    const m = remoteMesh(r, d.lk, d.ls), U = m.userData; m.visible = d.alive !== false && !seeThings;
     // how fast they're really going, the swing they've just started, and whether she has them in the air
     const go = Math.hypot(d.x - (U.px ?? d.x), d.z - (U.pz ?? d.z)) / Math.max(dt, 1e-3); U.px = d.x; U.pz = d.z; U.speed += (Math.min(6, go) - U.speed) * Math.min(1, dt * 10);
     if (d.sw !== undefined) { if (U.sw !== null && d.sw !== U.sw) U.swing = { t: 0, kind: d.sk }; U.sw = d.sw; } if (U.swing && (U.swing.t += dt) > 0.5) U.swing = null;
@@ -1564,7 +1587,7 @@ function frame() {
     if (m.userData.tagName !== r.name) { m.remove(m.userData.tag); m.userData.tag = nameTag(r.name); m.add(m.userData.tag); m.userData.tagName = r.name; }
   }
   for (let i = shadeN; i < shades.length; i++) shades[i].visible = false;
-  net.sendState({ x: +me.x.toFixed(2), y: +(me.y + (me.jh || 0)).toFixed(2), z: +me.z.toFixed(2), yaw: +me.yaw.toFixed(3), mv: moving ? 1 : 0, cr: me.crouch ? 1 : 0, alive: me.alive && me.held !== 'eaten', lk: myLook, vc: myVoice, bl: me.block ? 1 : 0, sw: me.swings || 0, sk: me.swingKind, wp: me.weapon, lt: me.light && me.alive ? 1 : 0, pt: +me.pitch.toFixed(2) });
+  net.sendState({ x: +me.x.toFixed(2), y: +(me.y + (me.jh || 0)).toFixed(2), z: +me.z.toFixed(2), yaw: +me.yaw.toFixed(3), mv: moving ? 1 : 0, cr: me.crouch ? 1 : 0, alive: me.alive && me.held !== 'eaten', lk: myLook, ls: myDress, vc: myVoice, bl: me.block ? 1 : 0, sw: me.swings || 0, sk: me.swingKind, wp: me.weapon, lt: me.light && me.alive ? 1 : 0, pt: +me.pitch.toFixed(2) });
 
   // ---- camera ----
   // peeking: hold Q or E. Only your head leans out; your body (what monsters see) stays put.
@@ -1592,6 +1615,7 @@ function frame() {
   if (Math.abs(camera.fov - fov) > 0.1) { camera.fov += (fov - camera.fov) * Math.min(1, dt * 10); camera.updateProjectionMatrix(); }
   updateWeapon(dt, t);
   lights(dt, t, lightOf);
+  if (!foundFallen && me.alive && Math.hypot(me.x - W.spots.fallen.x, me.z - W.spots.fallen.z) < 13) { foundFallen = true; say('There were people here once. Nobody answers.', 4); }
   W.update(dt, t, me); W.setFood(townFood); W.setStash(stash); prompt();
 
   // ---- sound ----
@@ -1620,4 +1644,4 @@ function frame() {
 frame();
 
 // for automated tests only: ?debug exposes the state
-if (new URLSearchParams(location.search).has('debug')) window.__ly = { A, air, camera, DEFS, scene, setSky, me, L, M, W, SHS, shView, enabled, caches, wpn, raid, hatch, toggleRaid, useHatch, gate, inner, get food() { return townFood; }, get stock() { return shopStock; }, net, town, upgrade, setWeapon, die, shModels, remoteMeshes, info: renderer.info };
+if (new URLSearchParams(location.search).has('debug')) window.__ly = { dresser, A, air, camera, DEFS, scene, setSky, me, L, M, W, SHS, shView, enabled, caches, wpn, raid, hatch, toggleRaid, useHatch, gate, inner, get food() { return townFood; }, get stock() { return shopStock; }, net, town, upgrade, setWeapon, die, shModels, remoteMeshes, info: renderer.info };
