@@ -10,7 +10,7 @@ One gatehouse town and a 400 m road out of it: the outskirts and railway, an out
 - **G** throw a stone: it makes a noise where it lands
 - **Left click** attack (tap: quick, hold: heavy), **right click** block, **Space** jump, **hold V** zoom
 - **F** use (food store, shop, plaque, caches on the road; hold at the outer gate to crank it open), **Q / E** peek round corners (you stay hidden)
-- **Tab** or **I** your pack (drag, **R** turns, double-click wears or uses), **V** tapped swaps weapon
+- **Tab** or **I** your pack (drag, **R** turns, double-click wears or uses), **Z** swaps weapon
 - **N** noise rings and what the Lullaby is doing, **O** your stats
 
 Headphones help: the song tells you where it is. It hears well and sees badly. If it lifts someone up, make a noise nearby to make it drop them.

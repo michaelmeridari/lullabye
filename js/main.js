@@ -492,7 +492,7 @@ addEventListener('keydown', (e) => {
   if (k === 'r') startRepair();
   if (k === 't') take();
   if (k === 'b') bandage();
-  if (k === 'v') swapWeapon();
+  if (k === 'z') swapWeapon();
   if (k === 'x' && me.alive) { me.light = !me.light; A.fx('block', 0.12); }
 });
 addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
