@@ -99,7 +99,7 @@ export function createAudio() {
       }
     }, 120);
     const names = ['ly-scream', 'ly-scream-f', 'ly-wail', 'ly-bite', 'ly-chew', 'ly-tear', 'ly-swallow', 'sh-moan', 'sh-alert', 'sh-groan', 'sh-die', 'sh-attack',
-      'hit-pipe', 'hit-heavy', 'swing', 'claw-hit', 'block-hit', 'step-dirt', 'rummage', 'gate-winch', 'gate-slam', 'alarm-bell', 'trapdoor', 'gate-break'];
+      'hit-pipe', 'hit-heavy', 'swing', 'claw-hit', 'block-hit', 'step-dirt', 'rummage', 'gate-winch', 'gate-slam', 'alarm-bell', 'trapdoor', 'gate-break', 'hum-m', 'hum-f', 'wood-creak', 'wood-step', 'wood-take'];
     for (const full of names) for (let k = 1; k <= 4; k++) {
       const n = full.startsWith('ly-') ? full.slice(3) : full;
       fetch(`sounds/${full}-${k}.mp3`).then((r) => r.arrayBuffer()).then((b) => ac.decodeAudioData(b))
@@ -280,7 +280,7 @@ export function createAudio() {
     if (pn.positionX) { pn.positionX.value = x; pn.positionY.value = 2.2; pn.positionZ.value = z; } else pn.setPosition(x, 2.2, z);
     const f = ac.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 1300; const gn = ac.createGain(); gn.gain.value = g;
     f.connect(gn); gn.connect(pn); pn.connect(out);
-    const S = ready();
+    const S = ['ooh', 'broken', 'hum'].map((k) => (k === now4() ? null : ready(k))).filter(Boolean)[Math.random() * 2 | 0] || (now4() === 'box' ? null : ready());      // (never the music box: that's only ever her)
     if (S) { const s2 = ac.createBufferSource(), g2 = ac.createGain(), t = ac.currentTime + 0.05, L = 4.5; s2.buffer = S.b; s2.detune.value = (Math.random() - 0.5) * 80; g2.gain.setValueAtTime(0, t); g2.gain.linearRampToValueAtTime(S.gain * 1.2, t + 0.7); g2.gain.setValueAtTime(S.gain * 1.2, t + L - 1.4); g2.gain.linearRampToValueAtTime(0, t + L); s2.connect(g2); g2.connect(f); s2.start(t, S.from + Math.random() * (S.to - S.from - L), L + 0.1); return; }
   };
   A.stop = () => clearInterval(sched);

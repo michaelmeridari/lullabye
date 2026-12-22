@@ -21,10 +21,12 @@ import { createShambler, stepShambler, hitShambler, inSlam, inGrab, alertPack, c
 import { createShamblerModel, updateDebris } from './shambler-model.js';
 import { roadX } from './world.js';
 import { STORES, fill } from './stores.js';
-import { ITEMS, START, createPack as newPack, add, take as takeOut, count, canFit, spill, worn, remove as takeAway } from './items.js';
+import { ITEMS, START, createPack as newPack, add, take as takeOut, count, canFit, spill, worn, remove as takeAway, changeBack } from './items.js';
 import { createPackUI } from './packui.js';
 import { weaponModel } from './gear.js';
 import { createAnomalies } from './anomaly.js';
+import { createBindings, ACTIONS, tokenOf, nameOf } from './keys.js';
+import { createForester, straying, FOREST } from './forester.js';
 import { createAir, DAY } from './air.js';
 import { createDefenders, stepDefenders, hurtDefender } from './defend.js';
 import { TEX, mat, blockGeo, loft, merge, paint, mottled } from './art.js';
@@ -40,7 +42,8 @@ const air = createAir({ scene, camera, renderer });   // sky, fog, day and night
 const W = buildWorld(scene, air);
 const A = createAudio();
 const $ = (id) => document.getElementById(id);
-const say = (text, secs = 3) => { const m = $('msg'); m.textContent = text; m.classList.add('on'); clearTimeout(say.t); say.t = setTimeout(() => m.classList.remove('on'), secs * 1000); };
+const binds = createBindings((() => { try { return JSON.parse(localStorage.getItem('ly.keys')); } catch { return null; } })());      // your keys (keys.js)
+const say = (text, secs = 3) => { const m = $('msg'); m.textContent = binds.text(text); m.classList.add('on'); clearTimeout(say.t); say.t = setTimeout(() => m.classList.remove('on'), secs * 1000); };
 
 // ---------- me ----------
 const me = {
@@ -114,6 +117,24 @@ function takeOver() {
   wasHost = now;
 }
 
+// ---------- the Forester: leave the road for the deep trees and it comes. Each of you has your own reckoning with it
+// (your own game decides), and whoever's nearby sees it standing there ----------
+const forest = createForester(scene, W.groundY, (a, b, c, d) => W.canSee(a, b, c, d, 1.5, 2.5)), faceF = new THREE.Vector3(); let woodSaid = 0, creakT = 0; me.wood = 0; me.woodY = 0;
+const WOOD_SAYS = ['The trees have gone quiet.', 'Something moves when you move.', 'GO BACK TO THE ROAD.'];
+function foresterStep(dt, t) {
+  if (me.held === 'wood') {
+    const k = forest.taking; me.woodY = Math.min(1.7, Math.max(0, k - 0.35) * 2.6); $('taken').style.opacity = Math.max(0, Math.min(1, (k - 1.5) / 0.35));
+    if (me.alive && k > 1.9) die('forester');
+    if (k > 3.5) forest.update(dt, t, null); else forest.update(dt, t, null); return;
+  }
+  const on = me.alive && started && !me.held && !me.clutch && me.y > -0.5; if (on) me.wood = straying(me.wood, W.stray(me.x, me.z), dt); else if (!me.alive) me.wood = 0;
+  const n = FOREST.stages.filter((q) => me.wood > q).length; if (n > woodSaid) { say(WOOD_SAYS[n - 1], n > 2 ? 4 : 3); A.play('wood-creak', 0.35 + n * 0.2, { x: me.x + (Math.sign(me.x - roadX(me.z)) || 1) * (16 - n * 3), y: 3, z: me.z }); woodSaid = n; } else if (me.wood < 0.05) woodSaid = 0;
+  let s = me.wood > 0.3 ? { x: me.x, z: me.z, yaw: me.yaw, m: me.wood } : null; if (!s) for (const r of net.remotes.values()) { const d = net.sample(r); if (d && d.fs > 0.3 && Math.hypot(d.x - me.x, d.z - me.z) < 70) { s = { x: d.x, z: d.z, yaw: d.yaw, m: d.fs }; break; } }
+  if (s) s.out = Math.sign(s.x - roadX(s.z)) || 1;
+  if (me.wood >= 1 && on) { me.held = 'wood'; me.heldT = 0; me.atk = null; me.block = false; if (packUI.on) openPack(false); forest.take(me.x, me.z, s.out); say('', 0.1); forest.root.traverse((c) => c.layers.set(1)); A.play('wood-take', 1.1); net.event('wtake', { x: +me.x.toFixed(1), z: +me.z.toFixed(1), v: myVoice }); setTimeout(() => A.play(myVoice === 'f' ? 'scream-f' : 'scream', 0.8), 450); return; }
+  if (forest.update(dt, t, s) === 'step') { const P = forest.pos; A.play('wood-step', 1.3, { x: P.x, y: 1, z: P.z }); if (Math.hypot(P.x - me.x, P.z - me.z) < 14) me.hurtT = Math.max(me.hurtT, 0.12); }
+}
+
 // ---------- where the Lullaby wanders: round whoever's furthest out, so a longer road isn't a safer one ----------
 const haunt = (players) => { const zs = players.filter((p) => p.alive && !W.isSafe(p.x, p.z)).map((p) => p.z), z = Math.min(-55, ...zs); return { x0: -30, x1: 30, z0: Math.max(W.bounds.z0, z - 50), z1: Math.min(-1.8, z + 50) + 38 }; };      // (she keeps 38 m off the near end of it herself)
 
@@ -142,8 +163,11 @@ $('m-lullaby').checked = enabled.lullaby; $('m-shambler').checked = enabled.sham
 // ---------- shamblers: packs of three to five that roam the wild, moaning as they go ----------
 const PACKS = [[-44, 3], [-62, 4], [-80, 4], [-98, 5]].map(([z, n], i) => ({ P: createPack(roadX(z) + (i % 2 ? 7 : -7), z), n }));
 PACKS.push({ P: createPack(W.spots.fallen.x - 1, W.spots.fallen.z + 0.5), n: 5, stay: true });      // whoever held the other checkpoint, still there
-for (const h of W.haunts) PACKS.push({ P: createPack(h.x, h.z), n: h.n, stay: h.stay, far: true, at: h.at, B: h.at ? null : { x0: -30, x1: 30, z0: h.z0, z1: h.z1 + SH.roamBuffer } });      // and down the rest of the road (these don't come to raids)
+for (const h of W.haunts) PACKS.push({ P: createPack(h.x, h.z), n: h.n, stay: h.stay, far: true, side: h.side, at: h.at, B: h.at ? null : { x0: -30, x1: 30, z0: h.z0, z1: h.z1 + SH.roamBuffer } });      // and down the rest of the road (these don't come to raids)
 let inK = 0;
+// your nerves come back slowly: a little anywhere safe, properly by a fire
+const REST = { safe: 0.25, fire: 1.4 }, FIRES = [[3.6, 18.6], [-10.2, 28.2], [4.6, 8.6], [W.spots.outpost.x + 1.2, W.spots.outpost.z - 0.4], ...W.fires]; let warmed = false;
+let hummed = false, litHint = false;
 const PLACES = [[-111, 'The checkpoint. Rest here: it\'s halfway to nothing.'], [-134, 'The trees come right up to the road.'], [-188, 'Fields. Somebody farmed this.'], [-239, 'The road goes in one side of the works and out the other. In the narrow ways, she can\'t follow.'], [-318, 'Marsh. Keep to the road and the boards: wading is slow, and loud.'], [-386, 'Another town. The gate\'s shut, but there\'s a fire.']].map(([z, say]) => ({ z, say }));      // said once, the first time you get there
 const home = (S) => PACKS[S.pack].stay || PACKS[S.pack].far;      // the ones a raid doesn't stir
 const SHS = [];
@@ -303,6 +327,8 @@ function onEvent(from, k, d) {
   else if (k === 'notice' && d) { const v = shView[d.i]; if (v) snd('sh-groan', 'groan', 0.35, v); }
   else if (k === 'cache' && d) { const c = byId(d.i); if (c) emptied(c); }
   else if (k === 'csync' && d) { for (const i of d.t || []) if (byId(i)) emptied(byId(i)); }
+  else if (k === 'wtake' && d) { const P = { x: d.x, y: 3, z: d.z }; A.play('wood-take', 1.4, P); setTimeout(() => A.play(d.v === 'f' ? 'scream-f' : 'scream', 1, P), 450); }
+  else if (k === 'hum' && d) { if (Math.hypot(me.x - d.x, me.z - d.z) < 40) A.play(d.v === 'f' ? 'hum-f' : 'hum-m', d.g * 1.6, { x: d.x, y: 1.6, z: d.z }); }
   else if (k === 'odd' && d) { const w = An.reveal(d.x, d.z); if (w && w.kind === 'cold') A.crackle(d.x, d.z, me); }
   else if (k === 'cachel' && d) { const c = byId(d.i); if (c && !c.taken) leftIn(c, d.items || []); }
   else if (k === 'gate' && d) setGateState(d.s);
@@ -436,22 +462,23 @@ function letGo(msg) {
 }
 
 // taking damage, and dying of something other than the Lullaby
-const DEATHS = { cold: 'The cold got into you, and stayed.', lullaby: 'It sang you to sleep.', shambler: 'Beaten down in the fog.', hunger: 'You starved.' };
+const DEATHS = { forester: 'You left the road.', cold: 'The cold got into you, and stayed.', lullaby: 'It sang you to sleep.', shambler: 'Beaten down in the fog.', hunger: 'You starved.' };
 function hurt(n, cause, shake) {
-  if (!me.alive) return;
+  if (!me.alive || me.held === 'wood') return;
   if (cause === 'shambler') n *= worn.take(me.worn);
-  me.health -= n; me.hurtT = shake; me.sanity = Math.max(0, me.sanity - n * 0.15);   // getting hurt frays you
+  me.health -= n; me.hurtT = shake; me.sanity = Math.max(0, me.sanity - n * 0.1);   // getting hurt frays you
   if (me.health <= 0) { me.health = 0; die(cause); }
 }
 function die(cause) {
   if (!me.alive) return;                 // already dead: once is enough (one name on the plaque)
   me.alive = false; me.cause = cause; me.deadT = 0; me.atk = null; me.block = false;
   if (packUI.on) openPack(false);
+  if (cause === 'forester') { const s = Math.sign(me.x - roadX(me.z)) || 1; for (let i = 0; i < 60 && W.stray(me.x, me.z) > 0; i++) me.x -= s; [me.x, me.z] = W.collide(me.x - s * 2, me.z, 0.5); }      // it has no use for your things: they're back at the line
   layDown(spill(me.pack, me.worn), 'pack');      // everything you had lies where you fell, for someone to go back for
   me.pack = newPack(); me.worn = { ...START }; me.onWear();
   const fullName = `${me.name}${generation > 1 ? ' ' + roman(generation) : ''}`;
   net.died(fullName);
-  setTimeout(() => { $('deadTitle').textContent = DEATHS[cause] || 'You died.'; $('dead').classList.add('on'); document.exitPointerLock?.(); $('dead').querySelector('.card').insertBefore($('dress'), $('again')); dresser.show(true); $('deadName').textContent = fullName; }, cause === 'lullaby' ? 600 : 1400);
+  setTimeout(() => { $('deadTitle').textContent = DEATHS[cause] || 'You died.'; $('dead').classList.add('on'); document.exitPointerLock?.(); $('dead').querySelector('.card').insertBefore($('dress'), $('again')); dresser.show(true); $('deadName').textContent = fullName; }, cause === 'lullaby' ? 600 : cause === 'forester' ? 900 : 1400);
 }
 
 // ---------- being grabbed, dropped, eaten ----------
@@ -464,7 +491,7 @@ function eaten() {
 }
 function respawn() {
   generation++; localStorage.setItem('ly.gen', generation);
-  Object.assign(me, { x: W.spots.spawn.x, z: W.spots.spawn.z, y: W.floorAt(W.spots.spawn.x, W.spots.spawn.z, -3), yaw: 0, pitch: 0, health: 100, hunger: 100, sanity: 100, pack: newPack(), worn: { ...START }, tea: 0, bandaging: null, alive: true, held: null, cause: null, atk: null, block: false, guard: 100, guardT: 0, dodge: null, clutch: null, loot: null, raidBorn: raid.on });
+  Object.assign(me, { x: W.spots.spawn.x, z: W.spots.spawn.z, y: W.floorAt(W.spots.spawn.x, W.spots.spawn.z, -3), yaw: 0, pitch: 0, health: 100, hunger: 100, sanity: 100, pack: newPack(), worn: { ...START }, tea: 0, bandaging: null, alive: true, held: null, cause: null, atk: null, block: false, guard: 100, guardT: 0, dodge: null, clutch: null, loot: null, raidBorn: raid.on, wood: 0, woodY: 0 }); forest.done(); forest.root.traverse((c) => c.layers.set(0)); $('taken').style.opacity = 0;
   me.stones = 3; me.onWear();   // a new generation starts with a pipe, a satchel and three stones
   $('dead').classList.remove('on'); dresser.show(false);
   say(`${me.name} ${roman(generation)} wakes in the shelter.`);
@@ -474,11 +501,11 @@ $('again').addEventListener('click', () => { respawn(); canvas.requestPointerLoc
 // ---------- input ----------
 const keys = new Set();
 let debug = false, stats = false;
-addEventListener('keydown', (e) => {
-  const k = e.key.toLowerCase();
-  if (e.repeat) { if (k === 'tab' || k === ' ') e.preventDefault(); return; }   // held keys repeat: act once
+// everything pressed comes through here, already turned into the game's own name for it (keys.js)
+function press(k, e) {
+  if (!k) return;
+  if (k.startsWith('mouse')) { if (started && !packUI.on) mouseDown(+k[5]); return; }
   if (k === 'o') { stats = !stats; $('stats').classList.toggle('on', stats); return; }
-  if (k === 'tab') e.preventDefault();
   if (!started) return;
   if (k === 'tab' || k === 'i') { openPack(!packUI.on); return; }
   if (packUI.on) { if (k === 'escape') openPack(false); else if (k === 'r') packUI.turn(); else if (k === 'b') bandage(); else if ('wasd'.includes(k)) keys.add(k); return; }
@@ -488,14 +515,20 @@ addEventListener('keydown', (e) => {
   if (k === 'l') { $('checks').classList.toggle('on'); if ($('checks').classList.contains('on')) document.exitPointerLock?.(); }
   if (k === 'f') use();
   if (k === 'g') throwStone();
-  if (k === ' ') { e.preventDefault(); dodge(); }   // (jumps)
+  if (k === ' ') dodge();   // (jumps)
   if (k === 'r') startRepair();
   if (k === 't') take();
   if (k === 'b') bandage();
   if (k === 'z') swapWeapon();
   if (k === 'x' && me.alive) { me.light = !me.light; A.fx('block', 0.12); }
+}
+const keyLifted = (k) => { if (!k) return; if (k.startsWith('mouse')) mouseUp(+k[5]); else keys.delete(k); };
+const typing = (e) => /INPUT|TEXTAREA/.test(e.target?.tagName || '') && e.target.type !== 'range' && e.target.type !== 'checkbox';
+addEventListener('keydown', (e) => {
+  if (rebinding || typing(e)) return; const t = tokenOf(e); if (started && (t === 'tab' || t === ' ' || t.startsWith('arrow')) || t === 'tab' && !$('binds').classList.contains('gone')) e.preventDefault();
+  if (!e.repeat && $('binds').classList.contains('gone')) press(binds.canon(t), e);      // held keys repeat: act once
 });
-addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
+addEventListener('keyup', (e) => keyLifted(binds.canon(tokenOf(e))));
 addEventListener('blur', () => keys.clear());
 addEventListener('mousemove', (e) => {
   if (document.pointerLockElement !== canvas || me.held) return;
@@ -505,22 +538,26 @@ canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 canvas.addEventListener('mousedown', (e) => {
   if (packUI.on) return;
   if (document.pointerLockElement !== canvas) { canvas.requestPointerLock?.(); return; }
+  if (e.button) e.preventDefault(); press(binds.canon('mouse' + e.button), e);
+});
+function mouseDown(button) {
   if (!me.alive || me.held) return;
-  if (e.button === 2) {
+  if (button === 2) {
     me.blockHeld = true;
     if (me.guardT > 0 || me.guard < GUARD.raiseAt) { say('Your arms won\'t come up yet.', 0.8); return; }
     me.block = true; return;
   }
-  if (e.button === 0) { me.lmb = true; me.lmbAt = performance.now() / 1000; }
+  if (button === 0) { me.lmb = true; me.lmbAt = performance.now() / 1000; }
   if (me.guardT > 0) return;   // reeling from a broken guard
-  if (e.button === 0 && me.atk && me.atk.phase === 'swing' && !me.block && !me.clutch) { me.atk.queued = true; return; }   // remembered: fires as soon as it can
-  if (e.button === 0 && !me.atk && !me.block && !me.clutch) me.atk = { phase: 'charge', t: 0, chain: performance.now() / 1000 - lastSwingEnd < CHAIN_GAP };
-});
-addEventListener('mouseup', (e) => {
-  if (e.button === 2) { me.block = false; me.blockHeld = false; }
-  if (e.button === 0) me.lmb = false;
-  if (e.button === 0 && me.atk && me.atk.phase === 'charge') release();
-});
+  if (button === 0 && me.atk && me.atk.phase === 'swing' && !me.block && !me.clutch) { me.atk.queued = true; return; }   // remembered: fires as soon as it can
+  if (button === 0 && !me.atk && !me.block && !me.clutch) me.atk = { phase: 'charge', t: 0, chain: performance.now() / 1000 - lastSwingEnd < CHAIN_GAP };
+}
+addEventListener('mouseup', (e) => keyLifted(binds.canon('mouse' + e.button)));
+function mouseUp(button) {
+  if (button === 2) { me.block = false; me.blockHeld = false; }
+  if (button === 0) me.lmb = false;
+  if (button === 0 && me.atk && me.atk.phase === 'charge') release();
+}
 
 const haul = (n, food) => `${n} ${food ? 'food' : n === 1 ? 'supply' : 'supplies'}`;
 // ---------- looting: hold F. You find things as you go: stay longer, get more, make more noise.
@@ -1042,6 +1079,10 @@ function use() {
     if (!canFit(me.pack, 'bandage')) say('No room in your pack.', 1.5); else if (shopStock >= 1) stockOp(-1, 'bandage'); else say('The backroom is empty.', 2);
     return;
   }
+  if (me.y > -0.5 && near(W.spots.buyPack, 1.2)) {
+    const k = nextPack(); if (!k) say('There\'s nothing bigger than what you\'re wearing.', 2); else if (shopStock >= PACK_COST[k]) stockOp(-PACK_COST[k], k); else say(`${cap(ITEMS[k].name)} costs ${PACK_COST[k]} supplies: the backroom has ${shopStock}${backroomCap() < PACK_COST[k] ? `, and only holds ${backroomCap()} until it's built bigger` : ''}.`, 3.5);
+    return;
+  }
   if (me.y > -0.5 && near(W.spots.shop, 2)) {
     const room = backroomCap() - shopStock;
     if (me.supplies > 0 && room <= 0) say(`The backroom's full (${backroomCap()}). The town hall can build it bigger.`, 2.5);
@@ -1078,7 +1119,10 @@ function applyStash(who, what, n) {        // the host
   stash[what] += n; shamblerCall({ k: 'stash', d: { ...stash } });
   if (n < 0) shamblerCall({ k: 'given', d: { id: who, what, n: -n } });
 }
+// packs at the shop: the next size up from yours, handed over for the old one
+const PACK_COST = { ruck: 14, frame: 30 }, nextPack = () => ({ satchel: 'ruck', ruck: 'frame' })[me.worn.back] || null, cap = (q) => q[0].toUpperCase() + q.slice(1);
 function given(d) {
+  if (PACK_COST[d.what]) { if (me.alive && changeBack(me.pack, d.what)) { me.worn.back = d.what; me.onWear(); snd('rummage', 'swing', 0.4); say(`${cap(ITEMS[d.what].name)}: ${ITEMS[d.what].note}`, 3.5); } return; }
   if (d.what === 'bandage') { me.bandages++; say(`A bandage for your pack (${me.bandages}). B to use it.`, 2); }
   else if (d.what === 'stones') { me.stones += 3; say('Three stones, for two of the town\'s supplies.'); }
   else { me[d.what] += d.n; say(`You take ${haul(d.n, d.what === 'food')}.`, 1.2); }
@@ -1132,7 +1176,7 @@ me.onWear = () => { if (!pipe) return; for (const c of [...pipe.children]) pipe.
 scene.add(camera);
 const weapon = new THREE.Group(); camera.add(weapon);
 const onWeaponLayer = (o) => o.traverse((c) => c.layers.set(1));
-let pipe = null;
+let pipe = null, sleeveArm = null; const SHOULDER = new THREE.Vector3(0.36, -0.95, -0.12), UP = new THREE.Vector3(0, 1, 0), armV = new THREE.Vector3(), armQ = new THREE.Quaternion();
 const smears = [], smearMat = mat({ color: 0x5a0e09 });
 // each hit leaves a smear on the business end of the pipe; old ones give way to new
 function bloodyPipe(heavy) {
@@ -1150,8 +1194,25 @@ function bloodyPipe(heavy) {
   // the hand round it, and the sleeve behind
   const glove = mat({ vertexColors: true }), sleeve = mat({ vertexColors: true }), finger = loft([[-0.04, 0.012, 0.014], [0.04, 0.014, 0.016]], { sides: 5, shade: 0 }), parts = [[loft([[-0.055, 0.03, 0.045], [0.05, 0.034, 0.048]], { sides: 7, shade: 0.1 }), 0.03, -0.03, 0.02]];
   for (let i = 0; i < 4; i++) { parts.push([finger, -0.005, 0.02 - i * 0.027, -0.042, 0, 0.2, Math.PI / 2]); parts.push([finger, -0.045, 0.02 - i * 0.027, -0.01, 0, 1.35, Math.PI / 2]); } parts.push([finger, 0.0, 0.04, 0.045, 0.3, -0.5, 1.2]); w(merge(parts), glove, 0, 0, 0);
-  const sl = w(loft([[0, 0.05, 0.05], [0.03, 0.058, 0.058], [0.4, 0.075, 0.075]], { sides: 8, shade: 0 }), sleeve, 0.05, -0.07, 0.06); sl.rotation.set(2.0, 0, 0.35);
+  const sl = w(loft([[0, 0.05, 0.05], [0.03, 0.058, 0.058], [0.4, 0.075, 0.075]], { sides: 8, shade: 0 }), sleeve, 0.05, -0.07, 0.06); sl.rotation.set(2.0, 0, 0.35); sl.position.set(0.045, -0.03, 0.035); sleeveArm = sl;
   dressHands = () => { for (const [m, c, seed] of [[glove, myLook === 'hood' ? 0x4a3828 : 0x6a6254, 36], [sleeve, colour(mine.look, 'coat'), 33]]) { if (m.map) m.map.dispose(); m.map = paint(32, 32, mottled(c, { seed, amt: 0.35 })); m.needsUpdate = true; } }; dressHands();        // your own sleeve, in your own coat's colour
+}
+// hold H: your left hand, held out in front of you. How much it shakes is how you are
+const checkHand = new THREE.Group(); camera.add(checkHand); let handUp = 0; const handFingers = [];
+{
+  const skin = mat({ vertexColors: true }), cuff = mat({ vertexColors: true }), add3 = (p, g, m, x, y, z, rx = 0, ry = 0, rz = 0) => { const o = new THREE.Mesh(g, m); o.position.set(x, y, z); o.rotation.set(rx, ry, rz); p.add(o); return o; };
+  // it lies along -z, back of the hand up
+  add3(checkHand, loft([[-0.42, 0.062, 0.058], [-0.12, 0.052, 0.048], [-0.045, 0.05, 0.046]], { sides: 8, shade: 0.2 }), cuff, 0, 0, 0, -Math.PI / 2); add3(checkHand, loft([[-0.07, 0.03, 0.024], [0.0, 0.038, 0.02], [0.06, 0.047, 0.019], [0.085, 0.044, 0.016]], { sides: 8, box: 0.6, shade: 0.12 }), skin, 0, 0, 0, -Math.PI / 2);
+  for (let i = 0; i < 5; i++) { const th = i === 4, f = new THREE.Group(), l = th ? 0.045 : [0.05, 0.057, 0.053, 0.042][i]; f.position.set(th ? 0.036 : -(i - 1.5) * 0.0225 * -1 * -1, th ? -0.004 : 0, th ? -0.012 : -0.08); f.userData = { y: th ? -0.85 : (i - 1.5) * 0.09, x: th ? -0.1 : -0.06 }; f.rotation.set(f.userData.x, f.userData.y, 0); checkHand.add(f);
+    add3(f, loft([[-0.008, 0.0105, 0.0105], [l * 0.55, 0.0098, 0.0098], [l, 0.0092, 0.0092]], { sides: 6, shade: 0.05 }), skin, 0, 0, 0, -Math.PI / 2); const tip = new THREE.Group(); tip.position.z = -l; tip.rotation.x = -0.18; f.add(tip); add3(tip, loft([[-0.004, 0.0094, 0.0094], [l * 0.6, 0.0085, 0.008], [l * 0.75, 0.005, 0.005]], { sides: 6, shade: 0 }), skin, 0, 0, 0, -Math.PI / 2); handFingers.push(f); }
+  onWeaponLayer(checkHand); const was = dressHands; dressHands = () => { was(); for (const [m, c, seed] of [[skin, colour(mine.look, 'skin'), 37], [cuff, colour(mine.look, 'coat'), 33]]) { if (m.map) m.map.dispose(); m.map = paint(32, 32, mottled(c, { seed, amt: m === skin ? 0.16 : 0.35 })); m.needsUpdate = true; } }; dressHands();
+}
+function handStep(dt, t) {
+  const up = keys.has('h') && started && me.alive && !me.held && !me.clutch && !me.atk && !me.block && !packUI.on; handUp += ((up ? 1 : 0) - handUp) * Math.min(1, dt * 7); checkHand.visible = handUp > 0.02; if (!checkHand.visible) return;
+  // steady as a rock at the top; a tremor by the middle; at the bottom it's hardly yours. (It comes in waves.)
+  const bad = Math.max(0, 1 - me.sanity / 100), k = Math.pow(bad, 1.5) * (0.75 + 0.25 * Math.sin(t * 1.9) * Math.sin(t * 0.7 + 1)), n = (f, p) => Math.sin(t * f + p) * 0.6 + Math.sin(t * f * 1.73 + p * 2.1) * 0.4, e = handUp * handUp * (3 - 2 * handUp);
+  checkHand.position.set(-0.13 + n(47, 0) * 0.02 * k + Math.sin(t * 1.1) * 0.003, -0.5 + 0.375 * e + n(53, 1) * 0.022 * k + Math.sin(t * 1.4) * 0.004, -0.42 + n(39, 2) * 0.008 * k); checkHand.rotation.set(0.42 * e - 0.2 + n(44, 3) * 0.1 * k, -0.22 + n(41, 4) * 0.08 * k, 0.1 + n(58, 5) * 0.16 * k);
+  handFingers.forEach((f, i) => { f.rotation.x = f.userData.x + n(61 + i * 7, i * 1.7) * 0.3 * k; f.rotation.y = f.userData.y + n(49 + i * 5, i * 2.3) * 0.09 * k; });
 }
 weapon.position.set(0.32, -0.32, -0.55);
 me.onWear(); onWeaponLayer(weapon);
@@ -1225,6 +1286,8 @@ function updateWeapon(dt, t) {
   const s = Math.min(1, dt * (inBlow || me.blockHitT > 0 ? 40 : 11));
   for (const k of Object.keys(wpn)) wpn[k] += (g[k] - wpn[k]) * s;
   weapon.position.set(wpn.x, wpn.y + bob, wpn.z); weapon.rotation.set(wpn.rx, wpn.ry, wpn.rz);
+  // the forearm always runs back to your shoulder, down and to the right, however the weapon's turned
+  if (sleeveArm) { armV.copy(sleeveArm.position).applyEuler(weapon.rotation).add(weapon.position); armV.subVectors(SHOULDER, armV).normalize(); armQ.copy(weapon.quaternion).invert(); sleeveArm.quaternion.setFromUnitVectors(UP, armV.applyQuaternion(armQ)); }
 }
 
 // ---------- the co-op checklist (L): things to try together, ticked off as you go (remembered) ----------
@@ -1272,6 +1335,23 @@ document.addEventListener('pointerlockchange', () => {
 $('raid').addEventListener('click', () => toggleRaid());
 $('resume').addEventListener('click', () => { menuOpen(false); canvas.requestPointerLock?.(); });
 $('sens').addEventListener('input', (e) => { sens = +e.target.value; localStorage.setItem('ly.sens', sens); });
+// ---------- the controls: click one, press what you want instead ----------
+let rebinding = null;
+function showKeys() {
+  const K = (id) => binds.label(id), line = `${K('forward')} ${K('left')} ${K('back')} ${K('right')} walk · ${K('sprint')} sprint (loud) · ${K('crouch')} crouch (quiet) · ${K('stone')} throw a stone · ${K('use')} use (hold to search) · ${K('take')} take from a store or the stash · ${K('bandage')} bandage · ${K('pack')} your pack · ${K('swap')} swap weapon · <b>${K('light')} your light (lantern or torch)</b> · <b>hold ${K('hand')} look at your hand (how shaky are you?)</b> · hold ${K('mend')} mend a gate (supplies) · ${K('peekl')} / ${K('peekr')} peek<br>${K('attack')} attack (hold: heavy) · ${K('block')} block · ${K('jump')} jump · hold ${K('zoom')} zoom<br>${K('rings')} noise rings · ${K('stats')} numbers · ${K('checks')} co-op checklist · Esc menu`;
+  for (const e of document.querySelectorAll('.keys')) e.innerHTML = line;
+  $('bindlist').replaceChildren(...ACTIONS.map(([id, name]) => { const r = document.createElement('div'), n = document.createElement('span'), b = document.createElement('button'); n.textContent = name; b.type = 'button'; b.textContent = rebinding === id ? 'press a key...' : K(id); b.className = rebinding === id ? 'on' : ''; b.setAttribute('aria-label', `${name}: ${K(id)}. Change`); b.dataset.id = id; b.addEventListener('click', () => { if (performance.now() - boundAt < 250) return; rebinding = id; $('bindnote').textContent = 'Press a key or a mouse button. Esc leaves it as it was.'; showKeys(); }); r.append(n, b); return r; }));
+}
+let boundAt = 0;
+const rebind = (e) => {
+  if (!rebinding) return; e.preventDefault(); e.stopImmediatePropagation(); const t = tokenOf(e), id = rebinding; let note = '';
+  if (t !== 'escape') { const r = binds.bind(id, t); if (r.why) { $('bindnote').textContent = r.why; return; } if (r.swapped) note = `${ACTIONS.find((a) => a[0] === r.swapped)[1]} was on that: it's now ${binds.label(r.swapped)}.`; try { localStorage.setItem('ly.keys', JSON.stringify(binds.save())); } catch { /* private window */ } }
+  rebinding = null; boundAt = performance.now(); keys.clear(); $('bindnote').textContent = note; showKeys(); $('bindlist').querySelector(`[data-id=${id}]`)?.focus({ preventScroll: true });
+};
+addEventListener('keydown', rebind, true); addEventListener('mousedown', rebind, true); $('binds').addEventListener('contextmenu', (e) => e.preventDefault());
+for (const b of document.querySelectorAll('.openbinds')) b.addEventListener('click', () => { $('binds').classList.remove('gone'); showKeys(); });
+$('binddone').addEventListener('click', () => { rebinding = null; $('binds').classList.add('gone'); }); $('bindreset').addEventListener('click', () => { rebinding = null; binds.reset(); try { localStorage.removeItem('ly.keys'); } catch { /* */ } $('bindnote').textContent = 'Back as they were.'; showKeys(); });
+showKeys();
 $('volume').addEventListener('input', (e) => { volume = +e.target.value; A.volume(volume); localStorage.setItem('ly.vol', volume); });
 for (const k of ['lullaby', 'shambler']) $('mm-' + k).addEventListener('change', (e) => {
   enabled[k] = e.target.checked; $('m-' + k).checked = enabled[k];
@@ -1339,6 +1419,7 @@ function prompt() {
     if (c) s = c.dyn && c.own.look !== 'pack' && c.items.length === 1 ? `F: pick up ${c.name}` : c.known ? `Hold F: take ${c.items.length === 1 ? ITEMS[c.items[0]].name : `the ${c.items.length} things left`}` : `Hold F: search ${c.name || ''}`;
     else if (up && near(S.buyStones, 1.2)) s = 'F: three stones, for 2 supplies';
     else if (up && near(S.buyBandage, 1.2)) s = 'F: a bandage, for 1 supply';
+    else if (up && near(S.buyPack, 1.2)) { const k = nextPack(); s = k ? `F: ${ITEMS[k].name} (${ITEMS[k].w} by ${ITEMS[k].h}), for ${PACK_COST[k]} supplies` : 'Packs. Yours is the biggest there is.'; }
     else if (up && near(S.upGates, 1.3)) s = `F: stronger gates (${upgNote('gates')})`;
     else if (up && near(S.upBackroom, 1.3)) s = `F: a bigger backroom (${upgNote('backroom')})`;
     else if (up && near(S.upStash, 1.3)) s = `F: a bigger stash (${upgNote('stash')})`;
@@ -1349,7 +1430,7 @@ function prompt() {
     else if (near(W.hatch.top, 1.6) && up || near(W.hatch.below, 1.4) || near(W.hatch.inside, 1.2)) s = `F: ${hatch.open ? 'shut' : 'open'} the hatch`;
     else if (Object.values(W.winches).some((w) => near(w, 1.1))) s = 'Hold F: wind the winch';
   }
-  if (s !== prompted) { prompted = s; $('prompt').textContent = s; $('prompt').classList.toggle('on', !!s); }
+  if (s !== prompted) { prompted = s; $('prompt').textContent = binds.text(s); $('prompt').classList.toggle('on', !!s); }
 }
 // the hour, for testing: as it comes, or held at day, night or fog (for everyone in the town)
 function setSky(s) { air.override = s; for (const k of ['', 'day', 'night', 'fog']) $('sky-' + (k || 'auto')).classList.toggle('on', (s || '') === k); }
@@ -1399,10 +1480,10 @@ function frame() {
       gait = keys.has('shift') && !packUI.on ? 'sprint' : me.crouch ? 'crouch' : 'walk';
       if (me.block && gait === 'sprint') gait = 'walk';
       const wading = W.wet(me.x, me.z);
-      const speed = { crouch: 1.0, walk: 1.6, sprint: 4.0 }[gait] * (me.health < 30 ? 0.7 : 1) * (me.hunger < 15 ? 0.8 : 1) * (me.block || me.atk ? 0.55 : 1) * worn.slow(me.worn) * (wading ? 0.6 : 1) * (1 - 0.3 * coldK);
+      const speed = { crouch: 1.0, walk: 2.0, sprint: 4.0 }[gait] * (me.health < 30 ? 0.7 : 1) * (me.hunger < 15 ? 0.8 : 1) * (me.block || me.atk ? 0.55 : 1) * worn.slow(me.worn) * (wading ? 0.6 : 1) * (1 - 0.3 * coldK);
       const len = Math.hypot(f, s), fx = -Math.sin(me.yaw), fz = -Math.cos(me.yaw), rx = Math.cos(me.yaw), rz = -Math.sin(me.yaw);
       [me.x, me.z] = W.collide(me.x + (fx * f + rx * s) / len * speed * dt, me.z + (fz * f + rz * s) / len * speed * dt, 0.35, me.y + (me.jh || 0));
-      me.stepT -= dt * { crouch: 1.3, walk: 1.8, sprint: 3.2 }[gait];
+      me.stepT -= dt * { crouch: 1.3, walk: 2.0, sprint: 3.2 }[gait];
       if (me.stepT <= 0) { me.stepT = 1; const ld = worn.loud(me.worn) * (wading ? 1.8 : 1); if (wading) A.splash(gait === 'crouch' ? 0.35 : 0.8); makeNoise(me.x, me.z, NOISE[gait] * ld); A.step((gait === 'sprint' ? 1 : gait === 'walk' ? 0.4 : 0.1) * ld); if (ld > 1.4 && Math.random() < 0.6) snd('rummage', 'block', 0.12 * ld); }
     }
   }
@@ -1462,24 +1543,29 @@ function frame() {
     coldT = coldK > 0.5 ? coldT + dt : Math.max(0, coldT - dt * 2); if (coldT > 6) hurt(dt * 2.5, 'cold', 0);
     if (me.hunger <= 0) hurt(dt * 0.5, 'hunger', 0);
     const block = Math.min(4, W.blockAt(me.z));      // (it's a long road now: past the fourth block it gets no worse by itself)
-    if (W.isSafe(me.x, me.z)) me.sanity = Math.min(100, me.sanity + dt * 3);
+    if (W.isSafe(me.x, me.z)) { const f = Math.min(...FIRES.map(([x, z]) => Math.hypot(me.x - x, me.z - z))), by = me.y > -0.5 ? Math.max(0, Math.min(1, (6 - f) / 2.5)) : 0; me.sanity = Math.min(100, me.sanity + dt * (REST.safe + (REST.fire - REST.safe) * by)); if (by > 0.5 && me.sanity < 60 && !warmed) { warmed = true; say('The fire helps. Stay a while.', 3); } }
     else {
-      let drain = 0.12 * block;                                    // the further out, the more it wears on you
+      let drain = 0.06 * block;                                    // the further out, the more it wears on you
       // zombies on you: each one close and after you
       const close = shView.filter((v) => v.mode !== 'dead' && v.mode !== 'gone' && v.mode !== 'idle' && v.mode !== 'down' && Math.hypot(v.x - me.x, v.z - me.z) < 7).length;
-      drain += Math.min(4, close) * 0.5;
+      drain += Math.min(4, close) * 0.3;
       // her: near, worse if you can see her, worse still if she's on to you
       if (monsterView.on !== 0) {
         const d = Math.hypot(monsterView.x - me.x, monsterView.z - me.z);
-        if (d < 25) drain += (25 - d) / 25 * 1.4 * (W.canSee(me.x, me.z, monsterView.x, monsterView.z, 2.4, 1.55) ? 1.6 : 1) * (monsterView.mode === 'lock' ? 1.5 : 1);
+        if (d < 25) drain += (25 - d) / 25 * 0.8 * (W.canSee(me.x, me.z, monsterView.x, monsterView.z, 2.4, 1.55) ? 1.6 : 1) * (monsterView.mode === 'lock' ? 1.5 : 1);
       }
-      if (me.clutch) drain += 1.5;
+      if (me.clutch) drain += 1.0;
       drain += hushK * 0.35;                                         // nobody's meant to hear nothing
       if (me.tea > 0) { me.tea -= dt; drain *= 0.5; }
       me.sanity = Math.max(0, me.sanity - dt * drain);
     }
     // low sanity makes you louder: muttering (concept doc, Insanity meter)
-    if (me.sanity < 40) { me.muttT -= dt; if (me.muttT <= 0) { me.muttT = 2 + me.sanity / 10; makeNoise(me.x, me.z, NOISE.mutter * (1 - me.sanity / 60)); if (me.sanity < 25) say('You hear yourself humming.', 2); } }
+    // you hum, in your own voice, and can't help it. They hear it, and so does whoever's with you
+    if (me.sanity < 40 && me.y > -1) {
+      me.muttT -= dt; const g = 0.3 + (40 - me.sanity) / 40 * 0.45;
+      if (me.muttT <= 0) { me.muttT = 9 + me.sanity / 5 + Math.random() * 5; me.humT = 6; me.humN = 0; A.play('hum-' + myVoice, g); if (!An.hushed(me.x, me.z)) net.event('hum', { v: myVoice, x: +me.x.toFixed(1), z: +me.z.toFixed(1), g: +g.toFixed(2) }); if (!hummed) { hummed = true; say('You hear yourself humming.', 3); } }
+      if (me.humT > 0) { me.humT -= dt; if ((me.humN -= dt) <= 0) { me.humN = 2.2; makeNoise(me.x, me.z, NOISE.mutter * (1 - me.sanity / 60)); } }
+    }
   }
 
   // ---- stones in the air ----
@@ -1493,14 +1579,14 @@ function frame() {
   // ---- the Lullaby: the host runs it, everyone else draws it ----
   let players = null;
   if (net.isHost()) {
-    players = [{ id: net.id, x: me.x, y: me.y, z: me.z, moving, crouch: me.crouch, lit: me.light && air.dark > 0.4, alive: me.alive && me.held !== 'eaten' }];
+    players = [{ id: net.id, x: me.x, y: me.y, z: me.z, moving, crouch: me.crouch, lit: me.light && air.dark > 0.4, alive: me.alive && me.held !== 'eaten' && me.held !== 'wood' }];
     for (const r of net.remotes.values()) { const d = net.sample(r); if (d) players.push({ id: r.id, x: d.x, y: d.y || 0, z: d.z, moving: !!d.mv, crouch: !!d.cr, lit: !!d.lt && air.dark > 0.4, alive: d.alive !== false }); }
     const wopts = { isSafe: W.isSafe, canSee: W.canSee, collide: W.collide, path: W.path, bounds: W.bounds };
     if (enabled.lullaby) {
       if (!eerieStep(dt, players, noises, wopts)) for (const e of stepLullaby(L, dt, players, An.hushed(L.x, L.z) ? [] : noises, { ...wopts, ...W.lull, bounds: { ...W.bounds, z1: -1.8 }, haunt: haunt(players) })) monsterCall(e);
       if (!(raid.eerie && raid.smashT > 0)) monsterView = { x: L.x, z: L.z, face: L.face, mode: L.mode, victim: L.victim, speed: L.speed, lk: L.lockId, tx: L.target?.x, tz: L.target?.z, on: 1 };
     } else monsterView = { x: 0, z: -500, face: 0, mode: 'drift', on: 0 };
-    if (enabled.shambler) PACKS.forEach(({ P }, pi) => { const mem = SHS.filter((S) => S.pack === pi); if (!PACKS[pi].stay && !mem.some((S) => S.raid)) stepPack(P, mem, dt, Math.random, PACKS[pi].B || W.near, roadX); });
+    if (enabled.shambler) PACKS.forEach(({ P }, pi) => { const mem = SHS.filter((S) => S.pack === pi); if (!PACKS[pi].stay && !mem.some((S) => S.raid)) stepPack(P, mem, dt, Math.random, PACKS[pi].B || W.near, PACKS[pi].side ? (z) => roadX(z) + PACKS[pi].side * 13 : roadX); });
     if (enabled.shambler) {
       raidStep(dt);
       // the dead come back: after a minute, at their pack, out of anyone's sight (in a raid, quickly, down the road)
@@ -1602,8 +1688,8 @@ function frame() {
     insane += (ins - insane) * Math.min(1, rawDt * 1.5);
     if (Math.abs(insane - insaneShown) > 0.01) {
       insaneShown = insane;
-      $('insane').style.opacity = String(Math.max(0, (insane - 0.25) / 0.75));
-      canvas.style.filter = insane > 0.3 ? `saturate(${(1 - 0.75 * (insane - 0.3) / 0.7).toFixed(2)}) contrast(${(1 + 0.15 * (insane - 0.3) / 0.7).toFixed(2)})` : '';
+      $('insane').style.opacity = String(Math.pow(Math.max(0, (insane - 0.08) / 0.92), 0.85));
+      canvas.style.filter = insane > 0.3 ? `saturate(${(1 - 0.5 * (insane - 0.3) / 0.7).toFixed(2)}) contrast(${(1 + 0.15 * (insane - 0.3) / 0.7).toFixed(2)})` : '';
     }
     A.setHeart(me.sanity < 50 && me.alive ? (50 - me.sanity) / 50 : 0);
     if (me.alive && me.sanity < 25) {
@@ -1618,7 +1704,7 @@ function frame() {
 
   // ---- held by it: lifted, dropped, eaten ----
   let camY = me.crouch ? 1.05 : 1.55, shake = me.hurtT * 0.15 + (me.clutch ? 0.025 : 0) + (wailT > 0 ? 0.07 * wailG * Math.min(1, wailT) : 0), roll = 0; wailT = Math.max(0, wailT - rawDt);
-  if (!me.alive && me.cause && me.cause !== 'lullaby') {   // beaten down: you fall
+  if (!me.alive && me.cause && me.cause !== 'lullaby' && me.cause !== 'forester') {   // beaten down: you fall
     me.deadT += dt; const k = Math.min(1, me.deadT / 0.7);
     camY = 1.55 - k * 1.3; roll = k * 1.1;
   }
@@ -1633,7 +1719,7 @@ function frame() {
       me.z += (monsterView.z + dz / dl * hold - me.z) * Math.min(1, dt * 6 * Math.max(0.2, a.lift));
       camY = 1.45 + a.lift * (1.2 + Math.sin(t * 4.5) * 0.05);
       shake = a.lunge * 0.035 + a.bite * 0.02;
-    } else if (me.held === 'fall') { camY += Math.max(0, 1.2 - me.heldT * 4); if (me.heldT > 0.6) me.held = null; }
+    } else if (me.held === 'wood') { camY += me.woodY; shake = forest.taking > 0.3 ? 0.05 : 0.02; } else if (me.held === 'fall') { camY += Math.max(0, 1.2 - me.heldT * 4); if (me.heldT > 0.6) me.held = null; }
   }
 
   // ---- other players ----
@@ -1662,7 +1748,7 @@ function frame() {
     if (m.userData.tagName !== r.name) { m.remove(m.userData.tag); m.userData.tag = nameTag(r.name); m.add(m.userData.tag); m.userData.tagName = r.name; }
   }
   for (let i = shadeN; i < shades.length; i++) shades[i].visible = false;
-  net.sendState({ x: +me.x.toFixed(2), y: +(me.y + (me.jh || 0)).toFixed(2), z: +me.z.toFixed(2), yaw: +me.yaw.toFixed(3), mv: moving ? 1 : 0, cr: me.crouch ? 1 : 0, alive: me.alive && me.held !== 'eaten', lk: myLook, ls: myDress, vc: myVoice, bl: me.block ? 1 : 0, sw: me.swings || 0, sk: me.swingKind, wp: me.weapon, wr: [me.worn.body, me.worn.back, me.worn.feet].map((q) => q || '').join(), lt: me.light && me.alive ? 1 : 0, pt: +me.pitch.toFixed(2) });
+  net.sendState({ x: +me.x.toFixed(2), y: +(me.y + (me.jh || 0) + me.woodY).toFixed(2), fs: me.wood > 0.3 ? +me.wood.toFixed(2) : 0, z: +me.z.toFixed(2), yaw: +me.yaw.toFixed(3), mv: moving ? 1 : 0, cr: me.crouch ? 1 : 0, alive: me.alive && me.held !== 'eaten', lk: myLook, ls: myDress, vc: myVoice, bl: me.block ? 1 : 0, sw: me.swings || 0, sk: me.swingKind, wp: me.weapon, wr: [me.worn.body, me.worn.back, me.worn.feet].map((q) => q || '').join(), lt: me.light && me.alive ? 1 : 0, pt: +me.pitch.toFixed(2) });
 
   // ---- camera ----
   // peeking: hold Q or E. Only your head leans out; your body (what monsters see) stays put.
@@ -1676,9 +1762,10 @@ function frame() {
   }
   roll -= lean * 0.16;
   const gy = groundUnder(rawDt);
-  camera.position.set(me.x + lx + (Math.random() - 0.5) * shake, gy + me.y + (me.jh || 0) + camY + (moving ? Math.sin(t * { crouch: 6, walk: 7.5, sprint: 11 }[gait]) * { crouch: 0.006, walk: 0.01, sprint: 0.018 }[gait] : 0) + (Math.random() - 0.5) * shake, me.z + lz);
+  camera.position.set(me.x + lx + (Math.random() - 0.5) * shake, gy + me.y + (me.jh || 0) + camY + (moving ? Math.sin(t * { crouch: 6, walk: 8.4, sprint: 11 }[gait]) * { crouch: 0.006, walk: 0.01, sprint: 0.018 }[gait] : 0) + (Math.random() - 0.5) * shake, me.z + lz);
   target.set(me.x + lx - Math.sin(me.yaw) * Math.cos(me.pitch), gy + me.y + (me.jh || 0) + camY + Math.sin(me.pitch), me.z + lz - Math.cos(me.yaw) * Math.cos(me.pitch));
   if (me.held === 'lift' || me.held === 'eaten') { M.faceWorld(faceW); target.lerp(faceW, Math.min(1, me.heldT / 0.4)); }
+  if (me.held === 'wood') { forest.face(faceF); target.lerp(faceF, Math.min(1, forest.taking / 0.3)); }
   camera.lookAt(target);
   camKick.pitch *= Math.exp(-rawDt * 14); camKick.roll *= Math.exp(-rawDt * 10);
   camKick.yaw *= Math.exp(-rawDt * 7);
@@ -1688,10 +1775,12 @@ function frame() {
   // zoom: hold V
   const fov = keys.has('v') && me.alive && !me.held ? 30 : 62;
   if (Math.abs(camera.fov - fov) > 0.1) { camera.fov += (fov - camera.fov) * Math.min(1, dt * 10); camera.updateProjectionMatrix(); }
-  updateWeapon(dt, t);
+  updateWeapon(dt, t); handStep(rawDt, t);
   lights(dt, t, lightOf);
   { const a = me.alive && me.y > -1 ? An.at(me.x, me.z) : { hush: 0, cold: 0 }, q = Math.min(1, dt * 5); hushK += (a.hush - hushK) * q; coldK += (a.cold - coldK) * q; A.hush(hushK); An.update(dt, t, Math.floor(air.seconds() / DAY), me); An.breathe(dt, camera, started ? coldK : 0);
     if (a.hush > 0.6 && !metHush) { metHush = true; say('No sound at all. Not even your own feet.', 4); } if (a.cold > 0.6 && !metCold) { metCold = true; say('The cold comes up through your boots.', 4); } }
+  if (me.light) litHint = true; else if (!litHint && started && me.alive && me.y > -1 && air.dark > 0.45) { litHint = true; say(`Too dark to see. X: your ${myLook === 'hood' ? 'lantern' : 'torch'}. (It shows them where you are, too.)`, 6); }
+  foresterStep(dt, t);
   if (me.alive) for (const p of PLACES) if (!p.seen && Math.abs(me.z - p.z) < 5 && me.z < 0) { p.seen = true; say(p.say, 5); }
   if (!foundFallen && me.alive && Math.hypot(me.x - W.spots.fallen.x, me.z - W.spots.fallen.z) < 13) { foundFallen = true; say('There were people here once. Nobody answers.', 4); }
   W.update(dt, t, me); W.setFood(townFood); W.setStash(stash); prompt(); packUI.step(); clockStep(dt);
@@ -1716,10 +1805,10 @@ function frame() {
   if (debug) $('debug').textContent = (enabled.shambler && nearSh ? `Shambler: ${nearSh.mode}  ${nsd.toFixed(1)} m  hp ${nearSh.hp | 0}\n` : '') + (monsterView.on === 0 ? 'Lullaby: off' : `Lullaby: ${monsterView.mode}  ${md.toFixed(1)} m  ${W.canSee(monsterView.x, monsterView.z, me.x, me.z, me.crouch ? RULES.headCrouch : RULES.headStand, RULES.eye) ? 'in sight' : 'hidden'}`) + `  ${net.isHost() ? '(you run them)' : ''}\nblock ${W.blockAt(me.z)}  ${me.crouch ? 'crouching' : ''}  ${net.online ? 'online, ' + (net.remotes.size + 1) + ' here' : 'offline'}`;
   if (stats) $('stats').textContent = `${me.name}${generation > 1 ? ' ' + roman(generation) : ''}\nhealth ${me.health | 0}  hunger ${me.hunger | 0}  sanity ${me.sanity | 0}\nfood ${me.food}  supplies ${me.supplies}  (pack ${me.pack.w} by ${me.pack.h})  stones ${me.stones}  bandages ${me.bandages || 0}\ntown food store ${townFood | 0}  town supplies ${shopStock}/${backroomCap()}  shelter stash ${stash.food} food, ${stash.supplies} supplies (of ${stashCap()})\nouter gate ${gateNote('outer')}  town gate ${gateNote('inner')}${raid.on ? '\nRAID' + (net.isHost() ? ` ${Math.max(0, RAID.len - raid.t) | 0}s left` : '') : ''}`;
   // the air: the hour, the weather, the place; then the picture
-  air.update(rawDt, t, { x: camera.position.x, y: me.y, z: camera.position.z }, { place: W.fogAt(me.x, me.z), cold: coldK, inside: inK += (W.indoors(me.x, me.y, me.z) - inK) * Math.min(1, dt * 3) });
+  air.update(rawDt, t, { x: camera.position.x, y: me.y, z: camera.position.z }, { place: Math.max(W.fogAt(me.x, me.z), me.wood * 0.85), cold: coldK, inside: inK += (W.indoors(me.x, me.y, me.z) - inK) * Math.min(1, dt * 3) });
   air.render();
 }
 frame();
 
 // for automated tests only: ?debug exposes the state
-if (new URLSearchParams(location.search).has('debug')) window.__ly = { An, noise: makeNoise, addItem: add, layDown, hurt, packUI, startClock, dresser, A, air, camera, DEFS, scene, setSky, me, L, M, W, SHS, shView, enabled, caches, wpn, raid, hatch, toggleRaid, useHatch, gate, inner, get food() { return townFood; }, get stock() { return shopStock; }, net, town, upgrade, die, shModels, remoteMeshes, info: renderer.info };
+if (new URLSearchParams(location.search).has('debug')) window.__ly = { forest, An, noise: makeNoise, addItem: add, layDown, hurt, packUI, startClock, dresser, A, air, camera, DEFS, scene, setSky, me, L, M, W, SHS, shView, enabled, caches, wpn, raid, hatch, toggleRaid, useHatch, gate, inner, get food() { return townFood; }, get stock() { return shopStock; }, net, town, upgrade, die, shModels, remoteMeshes, info: renderer.info };

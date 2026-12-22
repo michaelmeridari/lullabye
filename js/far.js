@@ -12,7 +12,7 @@ import { createSurvivor } from './people.js';
 import { buildStore } from './stores.js';
 
 export function buildFar(K) {
-  const { M, at, block, rod, put, pic, solid, shadow, lamp, drum, bags, crateBox, many, room, sign, lit, scene, air, roadX, groundY, WORKS, MARSH, END, FAR, BOARDS, ISLES, wet } = K;
+  const { M, at, block, rod, put, pic, solid, shadow, lamp, drum, bags, crateBox, many, room, sign, lit, scene, air, roadX, groundY, WORKS, MARSH, END, FAR, BOARDS, ISLES, wet, strayOf, LINE } = K;
   const PI = Math.PI, r = rng(177), N = noiseTile(43), no = { ao: 0 }, clamp = (x) => Math.max(0, Math.min(1, x)), ramp = (x, a, b) => { const k = clamp((x - a) / (b - a)); return k * k * (3 - 2 * k); }, moving = [], keep = [], stores = [], tight = [], loot = [];
   const store = (kind, x, z, ry = 0, y = groundY(x, z), tint) => { stores.push(buildStore(K, kind, x, z, ry, y, tint)); };
   const claim = (x0, x1, z0, z1) => keep.push([x0, x1, z0, z1]), free = (x, z, m = 0) => !keep.some(([a, b, c, d]) => x > a - m && x < b + m && z > c - m && z < d + m);
@@ -193,6 +193,9 @@ export function buildFar(K) {
     // what grows underfoot: ferns and needles in the woods, weeds round the farm and through the yards
     const g = []; for (let i = 0; i < 9000 && g.length < 2600; i++) { const z = -119 - r() * 113, x = roadX(z) + (r() - 0.5) * 60, off = Math.abs(x - roadX(z)); if (off < 2.3 || !free(x, z) || N.fbm(x / 25 + 9, z / 25 + 9, 5) < (z > -186 ? 0.52 : 0.44)) continue; g.push([x, groundY(x, z) - 0.05, z, 0.6 + r() * 0.8, r() * 3.1]); } many(cross(1.15, 0.62), M.grass, g);
   }
+  // the line: stakes along the edge of the deep trees, white rag on them, sticks tied into a little man. Don't go past.
+  for (let i = 0, z = -16; z > -230; z -= 7.5, i++) for (const s of [-1, 1]) { const x = roadX(z) + s * (LINE - 0.6) + Math.sin(i * 5 + s) * 0.5; if (strayOf(x + s * 4, z) <= 0 || strayOf(x, z) > 0.5 || !free(x, z, 0.2)) continue; const y = groundY(x, z), l = Math.sin(i * 3.3 + s) * 0.12; rod(x, y + 0.7, z, 0.035, 1.5, M.bark, { rot: [0, 0, l] }); block(x - l * 1.3, y + 1.12, z + 0.02, 0.09, 0.3, 0.07, M.white, { ao: 0, rot: [0, i, l] }); block(x - l * 1.3 + 0.05, y + 0.86, z + 0.05, 0.05, 0.3, 0.02, M.white, { ao: 0, rot: [0.1, i, 0.2] });
+    if (i % 3 === 0) { const X = x - s * 0.25, Y = y + 1.0; rod(X, Y, z, 0.014, 0.42, M.bark); rod(X, Y + 0.06, z, 0.012, 0.32, M.bark, { rot: [0, 0, PI / 2] }); for (const q of [-1, 1]) rod(X + q * 0.05, Y - 0.27, z, 0.012, 0.2, M.bark, { rot: [0, 0, q * 0.4] }); } }
   // things lying about, where there's floor to lie on
   for (const [z0, z1, n, w] of [[-126, -186, 10, 9], [-188, -228, 8, 12], [-316, -382, 7, 1.6]]) for (let i = 0; i < n; i++) { const z = z0 + (z1 - z0) * (i + r()) / n, x = roadX(z) + (r() - 0.5) * 2 * w; if (!wet(x, z) && free(x, z, 0.3)) loot.push([x, z]); }
   loot.push([-3.6, -255.5], [10.6, -268], [-10.5, -281], [6.2, -293], [-18.2, -288.4], [19.8, -274], [-20, -266.2], [15, -259.0]);
@@ -202,6 +205,8 @@ export function buildFar(K) {
     { x: roadX(-150) - 6, z: -150, n: 4, z0: -188, z1: -122 }, { x: roadX(-206) + 1, z: -219, n: 4, z0: -230, z1: -190 },
     { at: [[5.5, -262], [-6, -268], [1.6, -272], [9.6, -277.5]] }, { at: [[-18.2, -282], [-15, -285.4], [-18.3, -272.4]] }, { at: [[4, -291], [0.5, -291.5]] }, { at: [[19.8, -262], [16, -293.5]] }, { at: [[-18.6, -263.9], [-17, -252.3]] },
     { x: roadX(-346) + 1, z: -346, n: 3, z0: -356, z1: -318 }, { x: roadX(-374), z: -374, n: 3, z0: -382, z1: -340 },
+    // and off in the trees either side, for anyone who'd rather go round
+    ...[[-36, 1, -58, -20], [-56, -1, -76, -40], [-74, 1, -104, -60], [-138, 1, -160, -122], [-168, -1, -188, -145], [-208, -1, -230, -190]].map(([z, side, z0, z1]) => ({ x: roadX(z) + side * 13, z, n: 3, z0, z1, side })),
   ].map((h) => (h.at ? { ...h, x: h.at[0][0], z: h.at[0][1], n: h.at.length, stay: true } : h));
   const inside = (x, z) => { let k = 0; for (const [a, b, c, d, q] of inWorks) if (x > a && x < b && z > c && z < d) k = Math.max(k, q * (z > -247 || z < -299 ? 0.6 : 1)); return k; };
   return { stores, tight, loot, haunts, update: (dt, t) => { for (const f of moving) f(dt, t); if (air.marsh) air.marsh.color.copy(air.water.color).multiplyScalar(0.8); },

@@ -29,6 +29,10 @@ export const PASSAGE = 10;  // m: the gatehouse passage runs from the town wall 
 const c1 = (x) => Math.max(0, Math.min(1, x)), ease = (x, a, b) => { const k = c1((x - a) / (b - a)); return k * k * (3 - 2 * k); };
 export const roadX = (z) => { const u = Math.max(0, -z - PASSAGE); return (Math.sin(u / 14) * 6 + Math.sin(u / 5.5) * 1.2) * (1 - ease(u, 208, 222) + ease(u, 302, 318)); };
 export const WORKS = { x0: -30, x1: 30, z0: -310, z1: -234 }, MARSH = { z0: -384, z1: -314 }, END = -400;      // the far wall
+// how far you can leave the road before the woods notice, and the places off it where it's all right to be
+export const LINE = 17;
+const HAVENS = [[18, -86, 10], [-17, -50, 5], [-20.5, -93, 14], [roadX(-204) + 14, -203, 16], [-19, -350, 11], [15, -350, 7], [18, -372, 9]];
+export const strayOf = (x, z) => { if (z > -11 || z < WORKS.z1 + 2 && z > WORKS.z0 - 2 || z < -384) return 0; let d = Math.abs(x - roadX(z)) - LINE; for (const [a, b, r] of HAVENS) d = Math.min(d, Math.hypot(x - a, z - b) - r); return Math.max(0, d); };
 export const FAR = { x: roadX(-391), z: -391, r: 7 };        // the ground before the second town's gate
 // the causeway over the marsh has gone in two places; boards go round (points, with a width)
 const GAPS = [[-339, -331], [-368, -358]], BOARDS = [
@@ -62,7 +66,7 @@ export function buildWorld(scene, air) {
     const off = Math.abs(x - roadX(z)), away = c01((off - 3.6) / 5) * c01((-z - 14) / 8) * c01((Math.hypot(x - OUTPOST.x, z - OUTPOST.z) - 9) / 5) * c01((Math.hypot(x - FALLEN.x, z - FALLEN.z) - 9) / 5) * c01((Math.abs(z - railZ) - 2.6) / 3), far = (1 + c01((off - 24) / 20) * 2) * (1 - ease(-z, 224, 234) + ease(-z, 310, 316)) * (1 - ease(-z, 372, 382));
     return (N.fbm(x / 46 + 5, z / 46 + 5, 4) - 0.44) * 1.5 * far * away - 0.22 * (z < -228 ? 0 : 1) * Math.exp(-Math.pow((off - 2.9) / 0.6, 2)) * c01((-z - 16) / 5) * c01((Math.hypot(x - OUTPOST.x, z - OUTPOST.z) - 8) / 3) * c01((Math.abs(z - railZ) - 2.6) / 2);
   };
-  Object.assign(K, { roadX, groundY, PASSAGE, ROOM, STAIR, OUTPOST, FALLEN, TOWN, PW, BLOCK, BLOCKS, railZ, crates: stockCrates, WORKS, MARSH, END, FAR, GAPS, BOARDS, ISLES, wet });
+  Object.assign(K, { roadX, groundY, PASSAGE, ROOM, STAIR, OUTPOST, FALLEN, TOWN, PW, BLOCK, BLOCKS, railZ, crates: stockCrates, WORKS, MARSH, END, FAR, GAPS, BOARDS, ISLES, wet, strayOf, LINE });
 
   // ---------- the wall and the gatehouse ----------
   const { x0: TX0, x1: TX1, z1: TZ1 } = TOWN;
@@ -201,7 +205,7 @@ export function buildWorld(scene, air) {
   K.flush(); sort();
 
   const spots = {
-    spawn: { x: 12.5, z: 10.5 }, shelter: { x: 12.5, z: 10.5 }, food: { x: 0, z: 11 }, shop: { x: -11, z: 10 }, buyStones: { x: -13.4, z: 5 }, buyBandage: { x: -13.4, z: 7 }, upGates: { x: -13.2, z: 18.6 }, upBackroom: { x: -10.75, z: 18.6 }, upStash: { x: -8.3, z: 18.6 },
+    spawn: { x: 12.5, z: 10.5 }, shelter: { x: 12.5, z: 10.5 }, food: { x: 0, z: 11 }, shop: { x: -11, z: 10 }, buyStones: { x: -13.4, z: 5 }, buyBandage: { x: -13.4, z: 7 }, buyPack: { x: -8.7, z: 4.1 }, upGates: { x: -13.2, z: 18.6 }, upBackroom: { x: -10.75, z: 18.6 }, upStash: { x: -8.3, z: 18.6 },
     plaque: { x: 11, z: 17 }, stash: { x: (ROOM.x0 + ROOM.x1) / 2, z: ROOM.z1 - 0.45 }, gate: { x: 0, z: -PASSAGE }, outpost: OUTPOST, fallen: FALLEN, far: FAR,
   };
   const inPassage = (x, z) => Math.abs(x) < 1.0 && z > -PASSAGE - 0.15 && z <= 0.5;
@@ -311,7 +315,7 @@ export function buildWorld(scene, air) {
   const blockAt = (z) => (z > 0 ? 0 : Math.min(BLOCKS, Math.ceil(-z / BLOCK)));
   T.setPath((ax, az, bx, bz) => path(ax, az, bx, bz, 0.35));
   const tight = Z.tight, lull = { collide: (x, z, r, y) => collide(x, z, r, y, z < WORKS.z1 && z > WORKS.z0 ? tight : null), path: (a, b, c, d, r) => path(a, b, c, d, r, tight) };
-  return { stores: [...F.stores, ...Z.stores], wet, tight, lull, loot: Z.loot, haunts: Z.haunts, works: WORKS, far: FAR, near: { x0: -30, x1: 30, z0: -BLOCKS * BLOCK, z1: -0.9 }, isSafe, isSafeLullaby, fighters: T.fighters, setFighters: T.setFighters, refuge: T.refuge, inPassage, collide, floorAt, canSee, path, boxes, spots, groundY, town: TOWN, update: (dt, t, at) => { T.update(dt, t, at); F.update(dt, t, at); Z.update(dt, t, at); K.cull(at.z); }, indoors: (x, y, z) => Math.max(T.indoors(x, y, z), Z.indoors(x, z)), fogAt: (x, z) => Math.max(F.fogAt(x, z), Z.fogAt(x, z)), setFood: T.setFood, setRaid: T.setRaid, bell: T.bell, setPlaque: T.setPlaque, setStash: T.setStash, setGate, setInner, spinWinch, PASSAGE, setStock: (k) => stockCrates.forEach((m, i) => { m.visible = i < k; }), setHatch, breakGate, mendGates, onStairs,
+  return { stores: [...F.stores, ...Z.stores], wet, stray: strayOf, fires: [[FAR.x - 1.8, FAR.z - 1.2], ...(F.fires || [])], tight, lull, loot: Z.loot, haunts: Z.haunts, works: WORKS, far: FAR, near: { x0: -30, x1: 30, z0: -BLOCKS * BLOCK, z1: -0.9 }, isSafe, isSafeLullaby, fighters: T.fighters, setFighters: T.setFighters, refuge: T.refuge, inPassage, collide, floorAt, canSee, path, boxes, spots, groundY, town: TOWN, update: (dt, t, at) => { T.update(dt, t, at); F.update(dt, t, at); Z.update(dt, t, at); K.cull(at.z); }, indoors: (x, y, z) => Math.max(T.indoors(x, y, z), Z.indoors(x, z)), fogAt: (x, z) => Math.max(F.fogAt(x, z), Z.fogAt(x, z)), setFood: T.setFood, setRaid: T.setRaid, bell: T.bell, setPlaque: T.setPlaque, setStash: T.setStash, setGate, setInner, spinWinch, PASSAGE, setStock: (k) => stockCrates.forEach((m, i) => { m.visible = i < k; }), setHatch, breakGate, mendGates, onStairs,
     gateShut: () => boxes.includes(gateBox), innerShut: () => boxes.includes(innerBox), hatchShut: () => hatchShut, broken,
     hatch: { top: { x: (STAIR.x0 + STAIR.x1) / 2, z: STAIR.z0 - 0.4 }, below: { x: (STAIR.x0 + STAIR.x1) / 2, z: STAIR.z0 + 2.6 }, inside: { x: (STAIR.x0 + STAIR.x1) / 2, z: STAIR.z0 + 2.0 } },
     winches: { inside: { x: 0.55, z: -PASSAGE + 0.75 }, outside: { x: 1.6, z: -PASSAGE - 1.35 }, townIn: { x: 0.55, z: -0.9 }, townOut: { x: 1.6, z: 0.95 } }, door: { x: 0, z: -0.1 }, blockAt, bounds: { x0: -30, x1: 30, z0: END + 4, z1: -0.9 } };   // z1: right up to the wall
