@@ -12,6 +12,10 @@ const MEL = [[64,1],[67,1],[69,1],[67,1],[64,2],[62,2],[60,1],[62,1],[64,1],[62,
 const BEAT = 0.62;
 const hz = (m) => 440 * Math.pow(2, (m - 69) / 12);
 
+// her song, sung (ElevenLabs, sounds/ly-song-*.mp3); 'tune' is the first one, played note by note, and what you
+// hear until the recording has loaded. A.song(key) picks one, A.sample(key) plays you a little of it.
+export const SONGS = { hum: 'Humming', ooh: 'Old folk song', broken: 'Broken voice', box: 'Music box', tune: 'The first tune' };
+
 export function createAudio() {
   let out = null, vol = 1;
   const lastTake = {};
@@ -28,6 +32,35 @@ export function createAudio() {
     o.start(t); lfo.start(t); o.stop(t + d * BEAT * 1.7); lfo.stop(t + d * BEAT * 1.7);
   };
 
+  // ---------- the sung ones ----------
+  const songs = {}; let song = 'hum', live = [], again = 0, second = null, sample = null;
+  const load = (k) => {
+    if (k === 'tune' || !ac) return Promise.resolve(null);
+    return songs[k] || (songs[k] = fetch(`sounds/ly-song-${k}-1.mp3`).then((r) => r.arrayBuffer()).then((b) => ac.decodeAudioData(b)).then((b) => {
+      // where the singing starts and stops, and how loud it is, so they all match
+      const d = b.getChannelData(0), W = Math.floor(b.sampleRate * 0.05), lv = []; for (let i = 0; i + W < d.length; i += W) { let e = 0; for (let j = i; j < i + W; j += 4) e += d[j] * d[j]; lv.push(Math.sqrt(e / (W / 4))); }
+      const on = lv.map((v, i) => (v > 0.008 ? i : -1)).filter((i) => i >= 0), rms = Math.sqrt(on.reduce((a, i) => a + lv[i] * lv[i], 0) / on.length);
+      return (songs[k].ready = { b, from: Math.max(0, on[0] * 0.05 - 0.05), to: Math.min(b.duration, on[on.length - 1] * 0.05 + 0.1), gain: 0.09 / rms });
+    }).catch(() => { delete songs[k]; return null; }));
+  };
+  const ready = () => song !== 'tune' && songs[song] && songs[song].ready;
+  const JOIN = 1.2;                                      // seconds the end of one time through runs under the start of the next
+  // one time through: her own voice, and under it the second, out of tune, silent until she's after someone
+  const sing = (S, t) => {
+    const len = S.to - S.from, g = ac.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(S.gain, t + 0.5); g.gain.setValueAtTime(S.gain, t + len - JOIN); g.gain.linearRampToValueAtTime(0, t + len); g.connect(songIn);
+    const a = ac.createBufferSource(); a.buffer = S.b; a.connect(g); a.start(t, S.from, len);
+    const b = ac.createBufferSource(); b.buffer = S.b; b.connect(second); second.connect(songIn); b.start(t + 0.09, S.from, len - 0.1);
+    live.push({ a, b, g, end: t + len }); again = t + len - JOIN;
+  };
+  const hush = () => { for (const l of live) { l.g.gain.cancelScheduledValues(ac.currentTime); l.g.gain.setTargetAtTime(0, ac.currentTime, 0.1); l.a.stop(ac.currentTime + 0.6); l.b.stop(ac.currentTime + 0.05); } live = []; again = 0; };
+  A.song = (k) => { if (!SONGS[k] || k === song) return; if (ac) hush(); song = k; if (ac) { load(k); next = ac.currentTime + 0.3; } };
+  A.sample = (k) => {
+    if (!ac) return; if (sample) { sample.stop(); sample = null; }
+    const play = (S) => { if (!S) return; const s2 = ac.createBufferSource(), g = ac.createGain(), t = ac.currentTime + 0.05; s2.buffer = S.b; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(S.gain * 1.6, t + 0.3); g.gain.setValueAtTime(S.gain * 1.6, t + 10); g.gain.linearRampToValueAtTime(0, t + 12); s2.connect(g); g.connect(out); s2.start(t, S.from, 12.1); sample = s2; };
+    if (k !== 'tune') load(k).then(play);
+  };
+  A.singing = () => ({ song, sung: !!ready(), live: live.length, second: second ? second.gain.value : 0 });
+
   A.start = () => {
     if (ac) { ac.resume(); return; }
     ac = new (window.AudioContext || window.webkitAudioContext)();
@@ -37,11 +70,20 @@ export function createAudio() {
     lp.type = 'lowpass'; lp.frequency.value = 1400; dl.delayTime.value = 0.37; fb.gain.value = 0.4; songOut.gain.value = 0;
     songIn.connect(lp); lp.connect(songOut); lp.connect(dl); dl.connect(fb); fb.connect(dl); dl.connect(songOut);
     pan = ac.createPanner(); pan.panningModel = 'HRTF'; pan.distanceModel = 'linear'; pan.rolloffFactor = 0;
-    songOut.connect(pan); pan.connect(out);
+    const cap = ac.createDynamicsCompressor(); cap.threshold.value = -9; cap.ratio.value = 10;     // close to, loud, but never torn
+    songOut.connect(cap); cap.connect(pan); pan.connect(out);
+    second = ac.createGain(); second.gain.value = 0; load(song);
     sfx = ac.createDynamicsCompressor(); sfx.threshold.value = -12; sfx.ratio.value = 12;
     duck = ac.createGain(); sfx.connect(duck); duck.connect(out);   // everything but the song: pushed down when she's close
     next = ac.currentTime + 0.2;
     sched = setInterval(() => {
+      const S = ready();
+      if (S) {
+        live = live.filter((l) => l.end > ac.currentTime); if (ac.currentTime + 0.6 > again) sing(S, Math.max(ac.currentTime + 0.05, again));
+        second.gain.setTargetAtTime(menace > 0.05 ? S.gain * (0.25 + menace * 0.6) : 0, ac.currentTime, 0.6);
+        for (const l of live) { l.b.detune.setTargetAtTime(-menace * 130, ac.currentTime, 0.8); l.a.detune.setTargetAtTime(-menace * 25, ac.currentTime, 1.2); }     // sagging out of tune as she closes in
+        next = ac.currentTime + 0.3; return;
+      }
       while (next < ac.currentTime + 0.6) {
         const [m, d] = MEL[idx % MEL.length];
         if (m) {
@@ -82,7 +124,7 @@ export function createAudio() {
       nextBeat = now + gap;
     }
     songOut.gain.setTargetAtTime(vol, now, listening ? 0.08 : 0.4);
-    lp.frequency.setTargetAtTime(700 + (1 - Math.min(1, dist / 40)) * 2600, now, 0.3);
+    lp.frequency.setTargetAtTime(700 + (1 - Math.min(1, dist / 40)) * (ready() ? 5500 : 2600), now, 0.3);
     const set = (p, k, v) => (p[k] ? p[k].setValueAtTime(v, now) : null);
     if (pan.positionX) { set(pan, 'positionX', M.x); set(pan, 'positionY', 2.4); set(pan, 'positionZ', M.z); } else pan.setPosition(M.x, 2.4, M.z);
     const l = ac.listener;
@@ -199,6 +241,8 @@ export function createAudio() {
     if (pn.positionX) { pn.positionX.value = x; pn.positionY.value = 2.2; pn.positionZ.value = z; } else pn.setPosition(x, 2.2, z);
     const f = ac.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 1300; const gn = ac.createGain(); gn.gain.value = g;
     f.connect(gn); gn.connect(pn); pn.connect(out);
+    const S = ready();
+    if (S) { const s2 = ac.createBufferSource(), g2 = ac.createGain(), t = ac.currentTime + 0.05, L = 4.5; s2.buffer = S.b; s2.detune.value = (Math.random() - 0.5) * 80; g2.gain.setValueAtTime(0, t); g2.gain.linearRampToValueAtTime(S.gain * 1.2, t + 0.7); g2.gain.setValueAtTime(S.gain * 1.2, t + L - 1.4); g2.gain.linearRampToValueAtTime(0, t + L); s2.connect(g2); g2.connect(f); s2.start(t, S.from + Math.random() * (S.to - S.from - L), L + 0.1); return; }
     let t = ac.currentTime + 0.05; const start = Math.floor(Math.random() * (MEL.length - 5));
     for (let i = 0; i < 4; i++) {
       const [m, d] = MEL[start + i]; if (!m) { t += d * BEAT; continue; }

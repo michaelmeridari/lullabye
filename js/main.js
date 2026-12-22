@@ -11,7 +11,7 @@ import * as THREE from 'three';
 import { buildWorld } from './world.js';
 import { createNet } from './net.js';
 import { createLullaby, stepLullaby, NOISE, RULES, menace } from './lullaby.js';
-import { createAudio } from './audio.js';
+import { createAudio, SONGS } from './audio.js';
 import { createLullaby as createLullabyModel } from './lullaby-art.js';
 import { createSurvivor, dressWorker } from './people.js';
 import { createShambler, stepShambler, hitShambler, inSlam, inGrab, alertPack, createPack, stepPack, separate, assignFlanks, shoveShambler, SH } from './shambler.js';
@@ -1255,6 +1255,11 @@ function prompt() {
 function setSky(s) { air.override = s; for (const k of ['', 'day', 'night', 'fog']) $('sky-' + (k || 'auto')).classList.toggle('on', (s || '') === k); }
 for (const k of ['', 'day', 'night', 'fog']) $('sky-' + (k || 'auto')).addEventListener('click', () => { setSky(k || null); net.event('sky', { s: k || null }); });
 
+// her song: picked by ear in the Esc menu (yours alone; it plays you a little of each)
+{ const pick = (k, hear) => { A.song(k); if (hear) A.sample(k); for (const q in SONGS) $('song-' + q).classList.toggle('on', q === k); try { localStorage.setItem('ly.song', k); } catch {} };
+  for (const k in SONGS) { const b = document.createElement('button'); b.type = 'button'; b.id = 'song-' + k; b.textContent = SONGS[k]; b.addEventListener('click', () => pick(k, true)); $('songs').append(b); }
+  let was = 'hum'; try { was = localStorage.getItem('ly.song') || 'hum'; } catch {} pick(SONGS[was] ? was : 'hum', false); }
+
 // ---------- start ----------
 let started = false;
 $('enter').addEventListener('click', () => {
@@ -1604,4 +1609,4 @@ function frame() {
 frame();
 
 // for automated tests only: ?debug exposes the state
-if (new URLSearchParams(location.search).has('debug')) window.__ly = { air, camera, DEFS, scene, setSky, me, L, M, W, SHS, shView, enabled, caches, wpn, raid, hatch, toggleRaid, useHatch, gate, inner, get food() { return townFood; }, get stock() { return shopStock; }, net, town, upgrade, setWeapon, die, shModels, remoteMeshes, info: renderer.info };
+if (new URLSearchParams(location.search).has('debug')) window.__ly = { A, air, camera, DEFS, scene, setSky, me, L, M, W, SHS, shView, enabled, caches, wpn, raid, hatch, toggleRaid, useHatch, gate, inner, get food() { return townFood; }, get stock() { return shopStock; }, net, town, upgrade, setWeapon, die, shModels, remoteMeshes, info: renderer.info };
