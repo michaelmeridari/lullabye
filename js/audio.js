@@ -8,18 +8,16 @@
 //   A.eaten()      the scream, the bites, the swallow
 //   A.step(loud)   a footstep (0..1)
 
-const MEL = [[64,1],[67,1],[69,1],[67,1],[64,2],[62,2],[60,1],[62,1],[64,1],[62,1],[57,3],[0,1],[59,1],[60,1],[62,1],[64,1],[67,2],[64,1],[62,1],[64,4],[0,2]];
 const BEAT = 0.62;
 const hz = (m) => 440 * Math.pow(2, (m - 69) / 12);
 
-// her song, sung (ElevenLabs, sounds/ly-song-*.mp3); 'tune' is the first one, played note by note, and what you
-// hear until the recording has loaded. A.song(key) picks one, A.sample(key) plays you a little of it.
-export const SONGS = { hum: 'Humming', ooh: 'Old folk song', broken: 'Broken voice', box: 'Music box', tune: 'The first tune' };
+// her song, sung (ElevenLabs, sounds/ly-song-*.mp3); A.song(key) picks one, A.sample(key) plays you a little of it.
+export const SONGS = { hum: 'Humming', ooh: 'Old folk song', broken: 'Broken voice', box: 'Music box' };
 
 export function createAudio() {
   let out = null, vol = 1;
   const lastTake = {};
-  let ac = null, songIn, songOut, pan, lp, sfx, duck, sched, next = 0, idx = 0, menace = 0, heart = 0, nextBeat = 0;
+  let ac = null, songIn, songOut, pan, lp, sfx, duck, sched, menace = 0, heart = 0, nextBeat = 0;
   const buf = {};
   const A = { on: false };
 
@@ -35,7 +33,7 @@ export function createAudio() {
   // ---------- the sung ones ----------
   const songs = {}; let song = 'hum', live = [], again = 0, second = null, sample = null;
   const load = (k) => {
-    if (k === 'tune' || !ac) return Promise.resolve(null);
+    if (!ac) return Promise.resolve(null);
     return songs[k] || (songs[k] = fetch(`sounds/ly-song-${k}-1.mp3`).then((r) => r.arrayBuffer()).then((b) => ac.decodeAudioData(b)).then((b) => {
       // where the singing starts and stops, and how loud it is, so they all match
       const d = b.getChannelData(0), W = Math.floor(b.sampleRate * 0.05), lv = []; for (let i = 0; i + W < d.length; i += W) { let e = 0; for (let j = i; j < i + W; j += 4) e += d[j] * d[j]; lv.push(Math.sqrt(e / (W / 4))); }
@@ -43,7 +41,7 @@ export function createAudio() {
       return (songs[k].ready = { b, from: Math.max(0, on[0] * 0.05 - 0.05), to: Math.min(b.duration, on[on.length - 1] * 0.05 + 0.1), gain: 0.09 / rms });
     }).catch(() => { delete songs[k]; return null; }));
   };
-  const ready = () => song !== 'tune' && songs[song] && songs[song].ready;
+  const ready = () => songs[song] && songs[song].ready;
   const JOIN = 1.2;                                      // seconds the end of one time through runs under the start of the next
   // one time through: her own voice, and under it the second, out of tune, silent until she's after someone
   const sing = (S, t) => {
@@ -53,11 +51,11 @@ export function createAudio() {
     live.push({ a, b, g, end: t + len }); again = t + len - JOIN;
   };
   const hush = () => { for (const l of live) { l.g.gain.cancelScheduledValues(ac.currentTime); l.g.gain.setTargetAtTime(0, ac.currentTime, 0.1); l.a.stop(ac.currentTime + 0.6); l.b.stop(ac.currentTime + 0.05); } live = []; again = 0; };
-  A.song = (k) => { if (!SONGS[k] || k === song) return; if (ac) hush(); song = k; if (ac) { load(k); next = ac.currentTime + 0.3; } };
+  A.song = (k) => { if (!SONGS[k] || k === song) return; if (ac) hush(); song = k; if (ac) { load(k); } };
   A.sample = (k) => {
     if (!ac) return; if (sample) { sample.stop(); sample = null; }
     const play = (S) => { if (!S) return; const s2 = ac.createBufferSource(), g = ac.createGain(), t = ac.currentTime + 0.05; s2.buffer = S.b; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(S.gain * 1.6, t + 0.3); g.gain.setValueAtTime(S.gain * 1.6, t + 10); g.gain.linearRampToValueAtTime(0, t + 12); s2.connect(g); g.connect(out); s2.start(t, S.from, 12.1); sample = s2; };
-    if (k !== 'tune') load(k).then(play);
+    load(k).then(play);
   };
   A.singing = () => ({ song, sung: !!ready(), live: live.length, second: second ? second.gain.value : 0 });
 
@@ -75,22 +73,12 @@ export function createAudio() {
     second = ac.createGain(); second.gain.value = 0; load(song);
     sfx = ac.createDynamicsCompressor(); sfx.threshold.value = -12; sfx.ratio.value = 12;
     duck = ac.createGain(); sfx.connect(duck); duck.connect(out);   // everything but the song: pushed down when she's close
-    next = ac.currentTime + 0.2;
     sched = setInterval(() => {
       const S = ready();
       if (S) {
         live = live.filter((l) => l.end > ac.currentTime); if (ac.currentTime + 0.6 > again) sing(S, Math.max(ac.currentTime + 0.05, again));
         second.gain.setTargetAtTime(menace > 0.05 ? S.gain * (0.25 + menace * 0.6) : 0, ac.currentTime, 0.6);
         for (const l of live) { l.b.detune.setTargetAtTime(-menace * 130, ac.currentTime, 0.8); l.a.detune.setTargetAtTime(-menace * 25, ac.currentTime, 1.2); }     // sagging out of tune as she closes in
-        next = ac.currentTime + 0.3; return;
-      }
-      while (next < ac.currentTime + 0.6) {
-        const [m, d] = MEL[idx % MEL.length];
-        if (m) {
-          voice(m, next, d, 0, 0.16);
-          if (menace > 0.05) voice(m, next + menace * 0.05, d, menace * 110 * (idx % 2 ? 1 : -1), 0.05 + menace * 0.08);
-        }
-        next += d * BEAT; idx++;
       }
     }, 120);
     const names = ['ly-scream', 'ly-bite', 'ly-chew', 'ly-tear', 'ly-swallow', 'sh-moan', 'sh-alert', 'sh-groan', 'sh-die', 'sh-attack',
@@ -124,7 +112,7 @@ export function createAudio() {
       nextBeat = now + gap;
     }
     songOut.gain.setTargetAtTime(vol, now, listening ? 0.08 : 0.4);
-    lp.frequency.setTargetAtTime(700 + (1 - Math.min(1, dist / 40)) * (ready() ? 5500 : 2600), now, 0.3);
+    lp.frequency.setTargetAtTime(700 + (1 - Math.min(1, dist / 40)) * 5500, now, 0.3);
     const set = (p, k, v) => (p[k] ? p[k].setValueAtTime(v, now) : null);
     if (pan.positionX) { set(pan, 'positionX', M.x); set(pan, 'positionY', 2.4); set(pan, 'positionZ', M.z); } else pan.setPosition(M.x, 2.4, M.z);
     const l = ac.listener;
@@ -243,13 +231,6 @@ export function createAudio() {
     f.connect(gn); gn.connect(pn); pn.connect(out);
     const S = ready();
     if (S) { const s2 = ac.createBufferSource(), g2 = ac.createGain(), t = ac.currentTime + 0.05, L = 4.5; s2.buffer = S.b; s2.detune.value = (Math.random() - 0.5) * 80; g2.gain.setValueAtTime(0, t); g2.gain.linearRampToValueAtTime(S.gain * 1.2, t + 0.7); g2.gain.setValueAtTime(S.gain * 1.2, t + L - 1.4); g2.gain.linearRampToValueAtTime(0, t + L); s2.connect(g2); g2.connect(f); s2.start(t, S.from + Math.random() * (S.to - S.from - L), L + 0.1); return; }
-    let t = ac.currentTime + 0.05; const start = Math.floor(Math.random() * (MEL.length - 5));
-    for (let i = 0; i < 4; i++) {
-      const [m, d] = MEL[start + i]; if (!m) { t += d * BEAT; continue; }
-      const o = ac.createOscillator(), og = ac.createGain(); o.type = 'triangle'; o.frequency.value = hz(m); o.detune.value = (Math.random() - 0.5) * 40;
-      og.gain.setValueAtTime(0, t); og.gain.linearRampToValueAtTime(0.16, t + 0.12); og.gain.exponentialRampToValueAtTime(0.0008, t + d * BEAT * 1.5);
-      o.connect(og); og.connect(f); o.start(t); o.stop(t + d * BEAT * 1.6); t += d * BEAT;
-    }
   };
   A.stop = () => clearInterval(sched);
   return A;
