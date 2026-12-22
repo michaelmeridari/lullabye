@@ -64,6 +64,8 @@ button:focus-visible,input:focus-visible{outline:2px solid #e4e6df;outline-offse
 .bindrow{display:flex;gap:12px;justify-content:center;align-items:center;margin-top:18px}
 .keys{font-size:13px;color:#8c9088;margin-top:18px;line-height:1.7}
 #deadName{color:#8a1f1c}
+#dead{align-items:start;overflow-y:auto}#dead .card{margin:auto}#dead .card p{margin:6px 0}#epitaph{font-style:italic}#friends{min-height:1.5em;color:#d8d2bd!important}button:disabled{opacity:.55;cursor:default}#toll.gone{display:none}
+#lifeline{position:absolute;left:0;right:0;bottom:14px;text-align:center;font-size:13px;color:#a9a48f;white-space:pre-wrap;pointer-events:none}
   #prompt { position: fixed; left: 50%; bottom: 7vh; transform: translateX(-50%); font: 15px/1.4 inherit; color: #d8d2bd; background: rgba(10,10,8,.5); padding: 4px 12px; opacity: 0; transition: opacity .15s; pointer-events: none; text-align: center; max-width: 90vw; }
   #prompt.on { opacity: 1; }
   .sky { display: flex; gap: 6px; flex-wrap: wrap; } .sky button { margin: 0; padding: 6px 10px; font-size: 13px; opacity: .6; } .sky button.on { opacity: 1; outline: 1px solid currentColor; }
@@ -143,6 +145,9 @@ button:focus-visible,input:focus-visible{outline:2px solid #e4e6df;outline-offse
 <div id="dead" class="screen"><div class="card">
   <h1 id="deadTitle" style="font-size:40px">It sang you to sleep.</h1>
   <p><span id="deadName"></span> is on the plaque now.</p>
+  <p id="epitaph"></p>
+  <p id="friends" role="status"></p>
+  <button id="toll" type="button" class="gone">Ring the bell</button>
   <button id="again" type="button">Wake as the next generation</button>
 </div></div>
 <script type="module" src="main.js"></script>

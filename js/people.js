@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { DEFAULTS, colour } from './looks.js';
 import { ITEMS } from './items.js';
 import { weaponModel } from './gear.js';
-import { mat, loft, merge, paint, mottled, noiseTile, rng, TEX } from './art.js';
+import { blockGeo, mat, loft, merge, paint, mottled, noiseTile, rng, TEX } from './art.js';
 
 const cloth = (base, draw, seed = 2, amt = 0.3) => paint(64, 64, mottled(base, { seed, amt, grain: 0.08 }), draw);
 const grime = (g, r, n, from = 34) => { for (let i = 0; i < n; i++) { g.fillStyle = `rgba(${r() < 0.6 ? '30,24,16' : '70,54,34'},${0.15 + r() * 0.3})`; g.fillRect(r() * 64 | 0, from + r() * (64 - from) | 0, 1 + r() * 5 | 0, 1 + r() * 4 | 0); } };
@@ -124,6 +124,10 @@ export function createSurvivor(scene, kind = 'cap', folk = null, look = null) {
     vest: (w) => { const m = M(cloth(0x4c5034, (c) => { c.fillStyle = 'rgba(12,14,6,0.8)'; for (const x of [18, 36, 0, 54]) for (const y of [22, 42]) { c.fillRect(x, y, 12, 1); c.fillRect(x, y + 14, 12, 1); c.fillRect(x, y, 1, 14); c.fillRect(x + 11, y, 1, 14); } c.fillRect(32, 0, 1, 64); grime(c, r, 40); }, 54)); put(w, loft([[0.04, 0.215, 0.155], [0.2, 0.225, 0.175], [0.42, 0.21, 0.165], [0.5, 0.15, 0.13]], { sides: 9, box: 0.55 }), m); for (const s of [-1, 1]) put(w, loft([[0, 0.05, 0.03], [0.11, 0.05, 0.03]], { sides: 6, box: 0.8 }), m, s * 0.09, 0.08, 0.185); },
     plate: (w) => { const m = M(TEX.rust(14)), n = M(TEX.sheet(35, 0x6a665e)); put(w, loft([[0.02, 0.2, 0.03], [0.24, 0.215, 0.035], [0.46, 0.17, 0.03]], { sides: 8, box: 0.8 }), n, 0, 0, 0.165); put(w, loft([[0.02, 0.2, 0.03], [0.46, 0.18, 0.03]], { sides: 8, box: 0.8 }), m, 0, 0, -0.155); for (const s of [-1, 1]) { put(w, loft([[-0.07, 0.1, 0.1], [0, 0.085, 0.09], [0.04, 0.03, 0.04]], { sides: 7 }), s > 0 ? m : n, s * 0.235, 0.47, 0); put(w, loft([[0, 0.02, 0.17], [0.05, 0.02, 0.17]], { sides: 5, box: 0.8 }), boots, s * 0.12, 0.47, 0); } },
   };
+  // where they've been and how long they've lasted: a patch for each place, a stitch for each day
+  let marked = '', badges = null;
+  const mark = (code) => { if (code === marked) return; marked = code; if (badges) torso.remove(badges); badges = new THREE.Group(); torso.add(badges); const at = { o: [-0.12, 0.36, 0x8a6a2a], w: [0.12, 0.3, 0x3e5a3a], f: [-0.1, 0.17, 0x7a3a28], m: [0.13, 0.13, 0x3a5668], g: [0.0, 0.42, 0xb0a070] };
+    for (const c of code) { const q = at[c]; if (q) { const b = put(badges, blockGeo(0.085, 0.075, 0.012, 1, { ao: 0 }), mat({ color: q[2] }), q[0], q[1], 0.158); b.rotation.set(-0.05, q[0] * 1.2, (q[1] * 37 % 1 - 0.5) * 0.4); } } for (let i = 0; i < (Number(code.slice(-1)) || 0); i++) put(badges, blockGeo(0.009, 0.05, 0.01, 1, { ao: 0 }), mat({ color: 0xd8d0b8 }), -0.06 + i * 0.02, 0.235, 0.168).rotation.z = i % 5 === 4 ? 1.1 : 0.06; };
   const wear = (code) => { if (code === wearing) return; wearing = code; for (const k in wears) wears[k].visible = false; for (const k of code.split(',')) { if (k === 'felt') continue; if (!make[k]) continue; if (!wears[k]) { wears[k] = new THREE.Group(); torso.add(wears[k]); make[k](wears[k]); } wears[k].visible = true; } };
   wield('pipe'); if (!folk) wear(',satchel,');
   let walk = 0, low = 0, blk = 0, held = 0;
@@ -136,7 +140,7 @@ export function createSurvivor(scene, kind = 'cap', folk = null, look = null) {
       lL.hip.rotation.x = sw - low * 1.35; lR.hip.rotation.x = -sw - low * 0.75; lL.kn.rotation.x = Math.max(0, -s) * 0.8 * mv + low * 1.5; lR.kn.rotation.x = Math.max(0, s) * 0.8 * mv + low * 1.65;
       torso.rotation.x = 0.05 + mv * 0.07 + low * 0.45 + br; torso.rotation.y = s * 0.06 * mv; neck.rotation.x = -br - low * 0.35; neck.rotation.y = Math.sin(t * 0.43 + (hooded ? 0 : 1.7)) * 0.3 * (1 - mv);
       L.sh.rotation.set(hooded ? -0.5 + sw * 0.15 : -sw * 0.8, 0, 0.1); L.el.rotation.set(hooded ? -0.75 : -0.25 - low * 0.5, 0, 0); R.sh.rotation.set(sw * 0.45 - 0.1, 0, -0.1); R.el.rotation.set(-0.5, 0, 0); grip.rotation.set(-0.5, 0, 0);
-      wield(ITEMS[v.weapon] && ITEMS[v.weapon].slot === 'hand' ? v.weapon : 'pipe'); if (!folk && v.wear !== undefined) wear(v.wear || ',satchel,'); if (folk) { grip.visible = !!v.armed; if (broom) broom.visible = v.pose === 'sweep'; } const q = (a, b, k) => a + (b - a) * k, e = (x) => (x < 0 ? 0 : x > 1 ? 1 : x * x * (3 - 2 * x));
+      wield(ITEMS[v.weapon] && ITEMS[v.weapon].slot === 'hand' ? v.weapon : 'pipe'); if (!folk && v.wear !== undefined) wear(v.wear || ',satchel,'); if (!folk) mark(v.marks || ''); if (folk) { grip.visible = !!v.armed; if (broom) broom.visible = v.pose === 'sweep'; } const q = (a, b, k) => a + (b - a) * k, e = (x) => (x < 0 ? 0 : x > 1 ? 1 : x * x * (3 - 2 * x));
       // a swing: drawn back, through, and home. v.swing: { t, kind: 'r2l' | 'l2r' | 'over' | 'heavy' }
       if (v.swing) { const T = v.swing.t, back = e(T / 0.07), hit = e((T - 0.05) / 0.13), home = 1 - e((T - 0.26) / 0.24), side = v.swing.kind === 'l2r' ? -1 : 1, over = v.swing.kind === 'over' || v.swing.kind === 'heavy', on = back * home;
         torso.rotation.y += (over ? q(-0.35, 0.3, hit) : side * q(-0.85, 0.8, hit)) * on; torso.rotation.x += (over ? q(-0.18, 0.38, hit) : 0.12 * hit) * on;
@@ -159,11 +163,14 @@ export function createSurvivor(scene, kind = 'cap', folk = null, look = null) {
 
 // ---------- the workers ----------
 const blood = (g, r, n) => { for (let i = 0; i < n; i++) { g.fillStyle = `rgba(${50 + r() * 30 | 0},10,8,${0.4 + r() * 0.4})`; g.fillRect(24 + r() * 18 | 0, r() * 34 | 0, 1 + r() * 5 | 0, 2 + r() * 8 | 0); } };
-export function dressWorker(model, kind = 'helmet', seed = 1) {
+// kind 'own': one of us, dead: own = { kind, look, weapon } (looks.js)
+export function dressWorker(model, kind = 'helmet', seed = 1, own = null) {
   const r = rng(seed * 57 + 9), M = (map, o = {}) => mat({ map, vertexColors: true, ...o });
-  const over = { helmet: 0x34465a, vest: 0x3a3a38, mask: 0x3c4034 }[kind];
+  const over = own ? colour(own.look, 'coat') : { helmet: 0x34465a, vest: 0x3a3a38, mask: 0x3c4034 }[kind];
   const chestT = cloth(over, (c) => {
-    if (kind === 'helmet') {                                    // blue overalls: a bib and straps over a grey vest
+    if (own) {                                                  // the coat you made them: torn, and soaked down the front
+      c.fillStyle = 'rgba(0,0,0,0.45)'; c.fillRect(31, 0, 2, 64); for (const y of [10, 22, 34, 46]) { c.fillStyle = '#a89c80'; c.fillRect(34, y, 2, 2); } c.fillStyle = 'rgba(10,8,6,0.8)'; for (let i = 0; i < 7; i++) c.fillRect(r() * 58 | 0, r() * 54 | 0, 2 + r() * 6 | 0, 1 + r() * 3 | 0);
+    } else if (kind === 'helmet') {                                    // blue overalls: a bib and straps over a grey vest
       c.fillStyle = '#7a756a'; c.fillRect(0, 0, 64, 24); c.fillStyle = '#33455a'; c.fillRect(21, 14, 22, 12); for (const x of [21, 38, 6, 53]) c.fillRect(x, 0, 5, 24);
       c.fillStyle = '#a89c70'; c.fillRect(22, 13, 3, 3); c.fillRect(39, 13, 3, 3); c.strokeStyle = 'rgba(10,14,20,0.7)'; c.strokeRect(27.5, 17.5, 9, 7);
     } else if (kind === 'vest') {                               // a hi-vis vest gone brown, its bands dull
@@ -174,18 +181,19 @@ export function dressWorker(model, kind = 'helmet', seed = 1) {
     }
     grime(c, r, 90, 10); blood(c, r, kind === 'mask' ? 5 : 11);
   }, seed + 50, 0.35);
-  const top = M(chestT), leg = M(cloth(over, (c) => { grime(c, r, 90, 8); }, seed + 51, 0.4)), sleeve = M(cloth(kind === 'helmet' ? 0x7a756a : over, (c) => grime(c, r, 50, 10), seed + 52));
+  const top = M(chestT), leg = M(cloth(own ? colour(own.look, 'legs') : over, (c) => { grime(c, r, 90, 8); }, seed + 51, 0.4)), sleeve = M(cloth(kind === 'helmet' ? 0x7a756a : over, (c) => grime(c, r, 50, 10), seed + 52));
   const skinT = cloth(0x55584b, (c) => { for (let i = 0; i < 26; i++) { c.fillStyle = 'rgba(48,40,50,0.4)'; c.fillRect(r() * 64 | 0, r() * 64 | 0, 1, 4 + r() * 10 | 0); } for (let i = 0; i < 40; i++) { const y = 26 + r() * 38; c.fillStyle = `rgba(58,12,9,${(y - 20) / 60})`; c.fillRect(r() * 64 | 0, y | 0, 2 + r() * 6 | 0, 3 + r() * 8 | 0); } }, seed + 53), skin = M(skinT), boot = M(cloth(0x211d19, null, 35));
-  const headM = M(face({ skin: 0xb0b19c, hair: ['#4a4238', '#5c564a', '#3c342c'][seed % 3], dead: true, seed: seed + 6 }));
+  const headM = M(face({ skin: 0xb0b19c, hair: own ? '#' + colour(own.look, 'hair').toString(16).padStart(6, '0') : ['#4a4238', '#5c564a', '#3c342c'][seed % 3], dead: true, seed: seed + 6 }));
   const add = (o, geo, m) => { const x = new THREE.Mesh(geo, m); o.add(x); return x; };
   const jobs = [];
   model.group.traverse((o) => { const q = o.isMesh && o.geometry.parameters; if (q && q.width) jobs.push([o, q.width, q.height]); });
   for (const [o, w, h] of jobs) {
     const is = (a, b) => Math.abs(w - a) < 0.004 && Math.abs(h - b) < 0.004, set = (geo, m) => { o.geometry = geo; o.material = m; };
-    if (is(0.46, 0.6)) set(loft([[-0.36, 0.18, 0.13], [-0.2, 0.185, 0.13], [0.06, 0.215, 0.14, 0, -0.01], [0.19, 0.275, 0.13, 0, -0.025], [0.265, 0.25, 0.105, 0, -0.03], [0.335, 0.07, 0.07, 0, -0.01]]), top);
+    if (is(0.46, 0.6)) set(loft([[-0.36, 0.18, 0.13], [-0.2, 0.185, 0.13], [0.06, 0.215, 0.14, 0, -0.01], [0.19, 0.275, 0.13, 0, -0.025], [0.265, 0.25, 0.105, 0, -0.03], [0.335, 0.07, 0.07, 0, -0.01]]), top), own && (add(o, loft([[0.2, 0.13, 0.12, 0, 0.0], [0.27, 0.125, 0.12, 0, 0.01], [0.34, 0.095, 0.1, 0, 0.01]], { sides: 7 }), M(cloth(colour(own.look, 'scarf'), (c) => blood(c, r, 4), seed + 71))), own.kind === 'hood' && add(o, loft([[-0.78, 0.25, 0.2], [-0.5, 0.215, 0.165], [-0.3, 0.19, 0.14]], { sides: 9, box: 0.5 }), top));
     else if (is(0.16, 0.2)) o.visible = false;                                                                                  // (the blood's in the cloth now)
     else if (is(0.22, 0.27)) {
       set(loft(HEAD.map(([y, a, b, c, d]) => [y - 0.17, a * 1.03, b * 1.02, c, d])), headM);
+      if (own) { const h = own.look.head, c = M(cloth(h === 0 ? over : h === 1 ? 0x4a3a2c : colour(own.look, 'hat'), (g) => grime(g, r, 40, 6), seed + 72)); if (h === 0) add(o, loft([[-0.16, 0.13, 0.14, 0, -0.02], [0.02, 0.135, 0.15, 0, -0.025], [0.15, 0.115, 0.13, 0, -0.02], [0.21, 0.05, 0.06, 0, -0.03]], { box: 0.95 }), c).position.z = -0.018; else if (h < 5) add(o, loft(h === 3 ? [[0.07, 0.12, 0.155, 0, 0.02], [0.12, 0.135, 0.15], [0.16, 0.07, 0.08]] : [[0.05, 0.118, 0.135], [0.14, 0.114, 0.13], [0.2, 0.05, 0.06]], { box: 0.9 }), c).rotation.z = 0.1; }
       if (kind === 'helmet') { const m = M(paint(32, 32, mottled(0xa87a34, { seed: 6, amt: 0.4 }), (c) => { c.fillStyle = 'rgba(20,16,12,0.8)'; c.fillRect(18, 4, 1, 14); c.fillRect(19, 12, 4, 1); })); add(o, loft([[0.055, 0.142, 0.17, 0, 0.022], [0.07, 0.118, 0.135], [0.14, 0.108, 0.124], [0.18, 0.05, 0.06]], { box: 0.9 }), m).rotation.z = 0.12; }
       if (kind === 'mask') { const rub = M(cloth(0x23231f, null, 44)); add(o, loft([[-0.12, 0.07, 0.105, 0, 0.012], [-0.02, 0.1, 0.124, 0, 0.012], [0.08, 0.104, 0.126, 0, 0.005], [0.16, 0.05, 0.06]]), rub); const can = add(o, new THREE.CylinderGeometry(0.036, 0.036, 0.09, 7), mat({ color: 0x4a4c3e })); can.rotation.x = Math.PI / 2 - 0.3; can.position.set(0, -0.085, 0.145); for (const s of [-1, 1]) { const e = add(o, new THREE.CylinderGeometry(0.028, 0.028, 0.02, 7), new THREE.MeshBasicMaterial({ color: 0x6f745c })); e.rotation.x = Math.PI / 2; e.position.set(s * 0.045, 0.012, 0.13); } }
     } else if (is(0.18, 0.06)) o.visible = false;                                  // (the rig's jaw: the mouth's painted now, and it poked through the chest)
@@ -195,7 +203,8 @@ export function dressWorker(model, kind = 'helmet', seed = 1) {
     else if (is(0.1, 0.14)) {                                       // a palm, four fingers and a thumb (on the inside, whichever arm it is)
       const side = Math.sign(o.parent.parent.position.x) || 1, f = [[loft([[-0.075, 0.041, 0.013, 0, 0.012], [-0.03, 0.046, 0.019], [0.06, 0.03, 0.028]], { sides: 6 })]];
       for (let k = 0; k < 4; k++) { const x = -0.033 + k * 0.022, len = [0.085, 0.105, 0.1, 0.075][side < 0 ? 3 - k : k]; f.push([loft([[-len, 0.0045, 0.005, 0, 0.034], [-len * 0.5, 0.0078, 0.0085, 0, 0.014], [0.01, 0.0095, 0.0105]], { sides: 4 }), x, -0.07, 0.01, 0, 0, (k - 1.5) * 0.07]); }
-      f.push([loft([[-0.085, 0.0055, 0.006, 0, 0.022], [-0.04, 0.0095, 0.01, 0, 0.008], [0.01, 0.013, 0.014]], { sides: 4 }), -side * 0.04, -0.005, 0.014, -0.25, 0, -side * 0.6]); set(merge(f), skin); }
+      f.push([loft([[-0.085, 0.0055, 0.006, 0, 0.022], [-0.04, 0.0095, 0.01, 0, 0.008], [0.01, 0.013, 0.014]], { sides: 4 }), -side * 0.04, -0.005, 0.014, -0.25, 0, -side * 0.6]); set(merge(f), skin);
+      if (own && own.weapon && side > 0) { const w = weaponModel(own.weapon); w.rotation.set(Math.PI * 0.62, 0, 0.15); w.position.set(0, -0.06, 0.03); o.add(w); } }      // still holding on to it
     else if (is(0.14, 0.46)) set(loft([[-0.23, 0.066, 0.072], [0.05, 0.08, 0.09], [0.26, 0.088, 0.1]], { sides: 6 }), leg);
     else if (is(0.12, 0.44)) { set(loft([[-0.17, 0.062, 0.07], [0.02, 0.062, 0.072], [0.23, 0.064, 0.072]], { sides: 6 }), leg); add(o, loft([[-0.24, 0.06, 0.135, 0, 0.05], [-0.19, 0.06, 0.13, 0, 0.05], [-0.13, 0.055, 0.075, 0, 0.012]], { sides: 6 }), boot); }
   }
