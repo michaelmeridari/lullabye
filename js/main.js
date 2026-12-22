@@ -328,7 +328,7 @@ function onEvent(from, k, d) {
   else if (k === 'cache' && d) { const c = byId(d.i); if (c) emptied(c); }
   else if (k === 'csync' && d) { for (const i of d.t || []) if (byId(i)) emptied(byId(i)); }
   else if (k === 'wtake' && d) { const P = { x: d.x, y: 3, z: d.z }; A.play('wood-take', 1.4, P); setTimeout(() => A.play(d.v === 'f' ? 'scream-f' : 'scream', 1, P), 450); }
-  else if (k === 'hum' && d) { if (Math.hypot(me.x - d.x, me.z - d.z) < 40) A.play(d.v === 'f' ? 'hum-f' : 'hum-m', d.g * 1.6, { x: d.x, y: 1.6, z: d.z }); }
+  else if (k === 'hum' && d) { if (Math.hypot(me.x - d.x, me.z - d.z) < 40) A.play(d.v === 'f' ? 'hum-f' : 'hum-m', d.g * 4.5, { x: d.x, y: 1.6, z: d.z }); }
   else if (k === 'odd' && d) { const w = An.reveal(d.x, d.z); if (w && w.kind === 'cold') A.crackle(d.x, d.z, me); }
   else if (k === 'cachel' && d) { const c = byId(d.i); if (c && !c.taken) leftIn(c, d.items || []); }
   else if (k === 'gate' && d) setGateState(d.s);
@@ -765,13 +765,17 @@ function toggleRaid() {
   shamblerCall({ k: 'raid', d: { on: raid.on ? 0 : 1 } });
 }
 function raidNews(on) {
-  raid.on = on; raid.endT = 0; W.setRaid(on);
+  raid.on = on; raid.endT = 0; troubled(rawTown());
   $('raid').textContent = on ? 'End the raid' : 'Start a test raid';
   if (!on) me.raidBorn = false;
   if (on) { raid.told = {}; raid.bells = 3; raid.bellT = 0; say('RAID! They\'re coming for the gates. A few of the town are standing by the gate. Fight with them, or get down the hatch and shut it.', 7); }
   else say('The raid is over. They\'re drifting back out.', 4);
 }
 // the host: what each raider does at its goal (beats on the gate, robs the store), the raid's clock, mending
+// the town keeps its head down, and its fighters out, for as long as anything's still inside the walls: not just while
+// the bell's ringing. (Everyone's own game works this out from what it can see.)
+const rawTown = () => raid.on || shView.some((v) => v.mode !== 'dead' && v.mode !== 'gone' && v.z > -0.6) || monsterView.on !== 0 && !!monsterView.on && monsterView.z > -0.6;
+let trouble = false; const troubled = (on) => { if (on !== trouble) { trouble = on; W.setRaid(on); } };
 function raidStep(dt) {
   // it's over at the time limit, or once every one of them has robbed the place and gone (the dead come back, so
   // killing them doesn't end it)
@@ -1563,7 +1567,7 @@ function frame() {
     // you hum, in your own voice, and can't help it. They hear it, and so does whoever's with you
     if (me.sanity < 40 && me.y > -1) {
       me.muttT -= dt; const g = 0.3 + (40 - me.sanity) / 40 * 0.45;
-      if (me.muttT <= 0) { me.muttT = 9 + me.sanity / 5 + Math.random() * 5; me.humT = 6; me.humN = 0; A.play('hum-' + myVoice, g); if (!An.hushed(me.x, me.z)) net.event('hum', { v: myVoice, x: +me.x.toFixed(1), z: +me.z.toFixed(1), g: +g.toFixed(2) }); if (!hummed) { hummed = true; say('You hear yourself humming.', 3); } }
+      if (me.muttT <= 0) { me.muttT = 9 + me.sanity / 5 + Math.random() * 5; me.humT = 6; me.humN = 0; A.play('hum-' + myVoice, g * 3); if (!An.hushed(me.x, me.z)) net.event('hum', { v: myVoice, x: +me.x.toFixed(1), z: +me.z.toFixed(1), g: +g.toFixed(2) }); if (!hummed) { hummed = true; say('You hear yourself humming.', 3); } }
       if (me.humT > 0) { me.humT -= dt; if ((me.humN -= dt) <= 0) { me.humN = 2.2; makeNoise(me.x, me.z, NOISE.mutter * (1 - me.sanity / 60)); } }
     }
   }
@@ -1599,7 +1603,7 @@ function frame() {
     }
     if (enabled.shambler) { separate(SHS, W.collide); assignFlanks(SHS); }
     // the townspeople who fight: they step like the monsters do, and the raiders see them as they see you
-    if (enabled.shambler) for (const e of stepDefenders(dt, DEFS, SHS, { on: raid.on, fear: monsterView.on && raid.eerie ? L : null, path: (a, b, c, d) => W.path(a, b, c, d, 0.35), collide: W.collide, refuge: W.refuge })) {
+    if (enabled.shambler) for (const e of stepDefenders(dt, DEFS, SHS, { on: trouble, fear: monsterView.on && raid.eerie ? L : null, path: (a, b, c, d) => W.path(a, b, c, d, 0.35), collide: W.collide, refuge: W.refuge })) {
       if (e.k === 'strike') { applyHit(e.i, e.dmg, e.heavy, 'f' + e.n, e.x, e.z, {}); shamblerCall({ k: 'nswing', d: { x: +e.x.toFixed(1), z: +e.z.toFixed(1) } }); }
       if (e.k === 'fall') shamblerCall({ k: 'nfall', d: { x: +DEFS[e.n].x.toFixed(1), z: +DEFS[e.n].z.toFixed(1), f: 1 } });
     }
@@ -1780,7 +1784,7 @@ function frame() {
   { const a = me.alive && me.y > -1 ? An.at(me.x, me.z) : { hush: 0, cold: 0 }, q = Math.min(1, dt * 5); hushK += (a.hush - hushK) * q; coldK += (a.cold - coldK) * q; A.hush(hushK); An.update(dt, t, Math.floor(air.seconds() / DAY), me); An.breathe(dt, camera, started ? coldK : 0);
     if (a.hush > 0.6 && !metHush) { metHush = true; say('No sound at all. Not even your own feet.', 4); } if (a.cold > 0.6 && !metCold) { metCold = true; say('The cold comes up through your boots.', 4); } }
   if (me.light) litHint = true; else if (!litHint && started && me.alive && me.y > -1 && air.dark > 0.45) { litHint = true; say(`Too dark to see. X: your ${myLook === 'hood' ? 'lantern' : 'torch'}. (It shows them where you are, too.)`, 6); }
-  foresterStep(dt, t);
+  foresterStep(dt, t); troubled(rawTown());
   if (me.alive) for (const p of PLACES) if (!p.seen && Math.abs(me.z - p.z) < 5 && me.z < 0) { p.seen = true; say(p.say, 5); }
   if (!foundFallen && me.alive && Math.hypot(me.x - W.spots.fallen.x, me.z - W.spots.fallen.z) < 13) { foundFallen = true; say('There were people here once. Nobody answers.', 4); }
   W.update(dt, t, me); W.setFood(townFood); W.setStash(stash); prompt(); packUI.step(); clockStep(dt);
