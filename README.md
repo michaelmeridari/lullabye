@@ -2,7 +2,7 @@
 
 A co-op survival horror game in the browser. PS1 look, permadeath, a shared food store, and things in the fog that hunt by sound.
 
-This is the first **grey-box slice**: one gatehouse yard, one winding road of 7 blocks, one outpost, and the Lullaby. The question it answers is whether the Lullaby's rules are scary and fair. The full design lives in the concept doc.
+One gatehouse town and a 400 m road out of it: the outskirts and railway, an outpost halfway to nowhere, deep woods, a farm, the works (you go through it), the marsh, and a second town's shut gate. The question it answers is whether the Lullaby's rules are scary and fair. The full design lives in the concept doc.
 
 ## Play
 
@@ -10,7 +10,8 @@ This is the first **grey-box slice**: one gatehouse yard, one winding road of 7 
 - **G** throw a stone: it makes a noise where it lands
 - **Left click** attack (tap: quick, hold: heavy), **right click** block, **Space** jump, **hold V** zoom
 - **F** use (food store, shop, plaque, caches on the road; hold at the outer gate to crank it open), **Q / E** peek round corners (you stay hidden)
-- **N** noise rings and what the Lullaby is doing, **Tab** your stats
+- **Tab** or **I** your pack (drag, **R** turns, double-click wears or uses), **V** tapped swaps weapon
+- **N** noise rings and what the Lullaby is doing, **O** your stats
 
 Headphones help: the song tells you where it is. It hears well and sees badly. If it lifts someone up, make a noise nearby to make it drop them.
 

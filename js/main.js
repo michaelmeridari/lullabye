@@ -1,5 +1,5 @@
-// Lullabye, first grey-box slice: two players (or more) in a gatehouse yard, one winding road of
-// 7 blocks to an outpost, and the Lullaby out there. The point of this slice is to find out
+// Lullabye, first grey-box slice: two players (or more) in a gatehouse town, a 400 m road
+// through woods, works and marsh (world.js), and the Lullaby out there. The point of this slice is to find out
 // whether the Lullaby's rules (js/lullaby.js) are scary and fair, with noise as the core.
 //
 // Controls: click to capture the mouse. W A S D walk, Shift sprints (loud), C crouches (quiet),
