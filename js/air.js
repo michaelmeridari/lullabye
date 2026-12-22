@@ -77,7 +77,7 @@ export function createAir({ scene, camera, renderer, seed = 41 }) {
     seconds: () => (Date.now() + offset) / 1000,
     resize() { const w = Math.round(LINES * innerWidth / innerHeight); renderer.setSize(w, LINES, false); target.setSize(w, LINES); snap.value.set(w * 0.42, LINES * 0.42); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); },
     // at: where you stand; place: how foggy this place always is (0..1); inside: 0 outdoors .. 1 underground
-    update(dt, t, at, { place = 0, inside = 0 } = {}) {
+    update(dt, t, at, { place = 0, inside = 0, cold = 0 } = {}) {
       const s = skyAt(air.seconds()); let { night, fog: f } = s;
       if (air.override) { night = air.override === 'night' ? 1 : 0; f = air.override === 'fog' ? 1 : 0; }
       air.night = first ? night : lerp(air.night, night, Math.min(1, dt * 1.6)); air.fogged = first ? f : lerp(air.fogged, f, Math.min(1, dt * 1.2));
@@ -85,11 +85,11 @@ export function createAir({ scene, camera, renderer, seed = 41 }) {
       ease(want, PACK.day, 1); ease(want, PACK.night, air.night);
       if (F > 0.001) for (const q in want) { const wet = HEX.has(q) ? v3 : null; if (wet) { const a = PACK.fog[q], b = PACK.murk[q]; want[q].r = lerp(want[q].r, lerp(a.r, b.r, air.night), F); want[q].g = lerp(want[q].g, lerp(a.g, b.g, air.night), F); want[q].b = lerp(want[q].b, lerp(a.b, b.b, air.night), F); } else want[q] = lerp(want[q], lerp(PACK.fog[q], PACK.murk[q], air.night), F); }
       ease(cur, want, first ? 1 : 1 - Math.exp(-dt * 2.2)); first = false;
-      const c = cur; fog.color.copy(c.fog); fog.near = c.near; fog.far = c.far; skyU.uHor.value.copy(c.fog); skyU.uTop.value.copy(c.top); skyU.uCloud.value.copy(c.cloud); skyU.uAmt.value = c.amt; skyU.uT.value = t * 0.0016; sky.position.copy(camera.position);
+      const c = cur; fog.color.copy(c.fog).multiplyScalar(1 - 0.93 * clamp((inside - 0.25) / 0.6)); fog.near = c.near; fog.far = c.far; skyU.uHor.value.copy(c.fog); skyU.uTop.value.copy(c.top); skyU.uCloud.value.copy(c.cloud); skyU.uAmt.value = c.amt; skyU.uT.value = t * 0.0016; sky.position.copy(camera.position);
       hemi.color.copy(c.ha); hemi.groundColor.copy(c.hg); hemi.intensity = lerp(c.hi, 0.3, inside); sun.color.copy(c.sc); sun.intensity = c.sun * (1 - inside);
       air.dark = Math.max(air.night, inside);                    // dark enough that a light helps, and gives you away
       blobM.opacity = c.shade; mistM.opacity = c.mist * (1 - inside); mistM.color.copy(c.fog).multiplyScalar(1.15); if (air.pane) air.pane.color.copy(c.fog).multiplyScalar(0.95); water.color.copy(c.fog).lerp(c.top, 0.55).multiplyScalar(0.9);
-      const u = post.uniforms; u.sat.value = c.sat; u.con.value = c.con; u.vig.value = c.vig; u.lift.value.copy(c.lift);
+      const u = post.uniforms; u.sat.value = c.sat * (1 - 0.45 * cold); u.con.value = c.con; u.vig.value = c.vig; u.lift.value.copy(c.lift); u.lift.value.b += 0.05 * cold; u.lift.value.g += 0.015 * cold;
       mists.forEach((m, i) => { const q = m.userData, wrap = (a) => ((a % 60) + 90) % 60 - 30; m.position.set(at.x + wrap(q.a + t * (0.18 + i % 3 * 0.1) - at.x), q.y, at.z + wrap(q.b - at.z)); m.rotation.y = Math.atan2(camera.position.x - m.position.x, camera.position.z - m.position.z); m.visible = m.position.z < -12; });
       // the lamps that matter most from here: by how near, and how far they reach
       const power = (l) => (l.on ? (l.when === 'night' ? air.night : 1) * l.i * 2 : 0);

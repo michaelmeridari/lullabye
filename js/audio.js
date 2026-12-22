@@ -191,6 +191,12 @@ export function createAudio() {
 
   // an alarm clock: a dry tick, then a small hard bell hammered for most of a second
   const spot = (x, z, g) => { const p = ac.createPanner(), q = ac.createGain(); p.panningModel = 'HRTF'; p.rolloffFactor = 0; if (p.positionX) { p.positionX.value = x; p.positionY.value = 0.3; p.positionZ.value = z; } else p.setPosition(x, 0.3, z); q.gain.value = g; q.connect(p); p.connect(out); return q; };
+  // in a hush, everything goes: k 0 (normal) .. 1 (nothing at all)
+  let hushed = 0; A.hush = (k) => { if (!master || Math.abs(k - hushed) < 0.004 && !(k < 0.004 && hushed)) return; hushed = k < 0.004 ? 0 : k; master.gain.setTargetAtTime(vol * Math.pow(1 - Math.min(1, hushed), 1.6), ac.currentTime, 0.05); };
+  // frost running out from where a stone fell: a handful of tiny cracks
+  A.crackle = (x, z, at) => { if (!ac) return; const d = Math.hypot(at.x - x, at.z - z); if (d > 26) return; const into = spot(x, z, 0.5 * (1 - d / 26)); for (let i = 0; i < 14; i++) { const o = ac.createOscillator(), g = ac.createGain(), t = ac.currentTime + Math.random() * Math.random() * 0.9; o.type = 'triangle'; o.frequency.setValueAtTime(2400 + Math.random() * 3800, t); o.frequency.exponentialRampToValueAtTime(900, t + 0.03); g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.35, t + 0.002); g.gain.exponentialRampToValueAtTime(0.0005, t + 0.05); o.connect(g); g.connect(into); o.start(t); o.stop(t + 0.06); } };
+  // wading: a slosh of filtered noise, no two the same
+  A.splash = (v) => { if (!ac) return; const n = ac.sampleRate * 0.5 | 0, b = ac.createBuffer(1, n, ac.sampleRate), d = b.getChannelData(0); for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, 2) * Math.min(1, i / 900); const s = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain(), t = ac.currentTime; s.buffer = b; f.type = 'bandpass'; f.Q.value = 0.8; f.frequency.setValueAtTime(700 + Math.random() * 500, t); f.frequency.exponentialRampToValueAtTime(260, t + 0.4); g.gain.value = 0.3 * v; s.connect(f); f.connect(g); g.connect(out); s.start(t); };
   A.tick = (x, z, at) => { if (!ac) return; const d = Math.hypot(at.x - x, at.z - z); if (d > 12) return; const o = ac.createOscillator(), g = ac.createGain(), t = ac.currentTime; o.type = 'square'; o.frequency.value = 2600; g.gain.setValueAtTime(0.05, t); g.gain.exponentialRampToValueAtTime(0.0005, t + 0.02); o.connect(g); g.connect(spot(x, z, 1 - d / 12)); o.start(t); o.stop(t + 0.03); };
   A.ring = (x, z, d) => { if (!ac || d > 60) return; const to = spot(x, z, 0.5 * Math.pow(1 - d / 60, 1.5)), t = ac.currentTime; for (const f of [2093, 2637, 5274]) { const o = ac.createOscillator(), g = ac.createGain(); o.type = 'triangle'; o.frequency.value = f; g.gain.setValueAtTime(0, t); for (let k = 0; k < 22; k++) { g.gain.setValueAtTime(f > 5000 ? 0.12 : 0.3, t + k * 0.042); g.gain.exponentialRampToValueAtTime(0.03, t + k * 0.042 + 0.038); } g.gain.linearRampToValueAtTime(0, t + 1.0); o.connect(g); g.connect(to); o.start(t); o.stop(t + 1.05); } };
 
@@ -265,7 +271,7 @@ export function createAudio() {
     s.start();
     return true;
   };
-  A.volume = (v) => { vol = v; if (master) master.gain.value = v; };
+  A.volume = (v) => { vol = v; if (master) master.gain.setTargetAtTime(v * Math.pow(1 - hushed, 1.6), ac.currentTime, 0.02); };
   A.setHeart = (h) => { heart = Math.max(0, Math.min(1, h)); };
   // a snatch of her song from somewhere she isn't (insanity): a few notes, from (x, z)
   A.phantom = (x, z, g = 0.5) => {

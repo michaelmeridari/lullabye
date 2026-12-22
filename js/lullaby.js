@@ -16,7 +16,7 @@
 import { view } from './senses.js';
 
 export const RULES = {
-  driftSpeed: 0.8, huntSpeed: 2.5,
+  driftSpeed: 0.8, huntSpeed: 2.5, followSpeed: 1.7,
   lockSpeed: 5.8,           // m/s at the top of a lurch at pace 1 (about 4 on average, your sprint). Her pace climbs past that:
                             // running buys you a quarter of a minute, no more; cover and quiet get you away
   listenTime: 1.2,          // s it stands still, listening, before it hunts
@@ -58,7 +58,7 @@ const d2 = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 
 export function stepLullaby(L, dt, players, noises, opts = {}) {
   const R = RULES, rand = opts.rand || Math.random, isSafe = opts.isSafe || (() => false);
-  const B = opts.bounds || { x0: -40, x1: 40, z0: -80, z1: 10 };
+  const B = opts.bounds || { x0: -40, x1: 40, z0: -80, z1: 10 }, H = opts.haunt || B;      // H: the stretch she wanders in just now
   const ev = [];
   L.clock += dt; L.t += dt;
   // someone it has just eaten may still look alive for a moment over the network: leave them be
@@ -143,9 +143,11 @@ export function stepLullaby(L, dt, players, noises, opts = {}) {
       break;
     }
     case 'drift': {
-      if (!L.wander || moveTo(L.wander.x, L.wander.z, R.driftSpeed) || L.stuck > 2) {
+      // the people have moved on down the road: so does she, a little quicker, until she's among them again
+      const off = Math.max(H.z0 - L.z, L.z - H.z1, 0); if (L.wander && (L.wander.z < H.z0 - 25 || L.wander.z > H.z1 + 25)) L.wander = null;
+      if (!L.wander || moveTo(L.wander.x, L.wander.z, off > 25 ? R.followSpeed : R.driftSpeed) || L.stuck > 2) {
         L.stuck = 0;
-        L.wander = { x: B.x0 + rand() * (B.x1 - B.x0), z: B.z0 + rand() * (B.z1 - R.wanderBuffer - B.z0) };
+        L.wander = { x: H.x0 + rand() * (H.x1 - H.x0), z: H.z0 + rand() * (H.z1 - R.wanderBuffer - H.z0) };
       }
       const bumped = alive.find((p) => d2(L, p) <= R.bump);
       if (bumped || last) L.origin = { x: L.x, z: L.z };   // where it first noticed someone: it goes back here when it gives up

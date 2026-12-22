@@ -80,12 +80,17 @@ export function createKit(scene, air, boxes) {
         for (let i = 0; i < g.index.count; i++) I[b + i] = g.index.getX(i) + a; a += p.count; b += g.index.count;
       }
       const G = new THREE.BufferGeometry(); G.setAttribute('position', new THREE.BufferAttribute(P, 3)); G.setAttribute('normal', new THREE.BufferAttribute(Nn, 3)); G.setAttribute('uv', new THREE.BufferAttribute(U, 2)); G.setAttribute('color', new THREE.BufferAttribute(C, 3)); G.setIndex(new THREE.BufferAttribute(I, 1));
-      const mesh = new THREE.Mesh(G, m); mesh.renderOrder = order; mesh.matrixAutoUpdate = false; scene.add(mesh);
+      const mesh = new THREE.Mesh(G, m); mesh.renderOrder = order; mesh.matrixAutoUpdate = false; scene.add(mesh); G.computeBoundingBox(); far.push([mesh, G.boundingBox.min.z, G.boundingBox.max.z]);
     }
     bins.clear();
   };
   // many of one thing that aren't merged (trees, grass)
-  const many = (g, m, list) => { if (!list.length) return; const I = new THREE.InstancedMesh(g, m, list.length), o = new THREE.Object3D(); list.forEach(([x, y, z, s = 1, ry = 0, tilt = 0], i) => { o.position.set(x, y, z); o.rotation.set(tilt, ry, tilt * 0.6); o.scale.setScalar(s); o.updateMatrix(); I.setMatrixAt(i, o.matrix); }); I.frustumCulled = false; scene.add(I); return I; };
+  const many = (g, m, list) => {
+    const by = new Map(); for (const q of list) { const k = Math.floor(q[2] / 40); if (!by.has(k)) by.set(k, []); by.get(k).push(q); }
+    const o = new THREE.Object3D(); for (const [k, l] of by) { const I = new THREE.InstancedMesh(g, m, l.length); l.forEach(([x, y, z, s = 1, ry = 0, tilt = 0], i) => { o.position.set(x, y, z); o.rotation.set(tilt, ry, tilt * 0.6); o.scale.setScalar(s); o.updateMatrix(); I.setMatrixAt(i, o.matrix); }); I.frustumCulled = false; scene.add(I); far.push([I, k * 40, k * 40 + 40]); }
+  };
+  // what's too far down the road to see isn't drawn
+  const far = [], cull = (z, d = 125) => { for (const [m, a, b] of far) m.visible = z > a - d && z < b + d; };
   // a wall you can go behind: its outside, and a lining within that the daylight hardly reaches
   const lining = (x, z, w, d, h, m, y = 0) => block(x, y, z, w, h, d, m, { ao: 0.4, dim: 0.62, tile: 3, tileY: h, });
   // ---------- rooms: walls with gaps for doors, dressed outside and in ----------
@@ -118,5 +123,5 @@ export function createKit(scene, air, boxes) {
     if (roof) { block(cx, y + h, cz, W + 2 * over, 0.22, D + 2 * over, roof, { ao: 0 }); if (within) block(cx, y + h - 0.03, cz, W - t, 0.03, D - t, M.white, { ao: 0, dim: 0.42 }); }
     if (floor) block(cx, y - 0.18, cz, W, 0.21, D, floor, { ao: 0, dim: 0.75, tile: 2 });
   };
-  return { room, glass, scene, air, M, at, geo, block, rod, put, pic, solid, shadow, bulb, lamp, post, drum, bags, hedgehog, crateBox, many, flush, lining, sign, quad, lit };
+  return { room, glass, scene, air, M, at, geo, block, rod, put, pic, solid, shadow, bulb, lamp, post, drum, bags, hedgehog, crateBox, many, cull, far, flush, lining, sign, quad, lit };
 }

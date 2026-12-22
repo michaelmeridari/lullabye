@@ -18,12 +18,14 @@ export function buildWild(K) {
 
   // ---------- the ground, the road, standing water ----------
   {
-    const g = new THREE.PlaneGeometry(240, 200, 120, 100); g.rotateX(-PI / 2); g.translate(0, 0, -100);
-    const p = g.attributes.position, uv = g.attributes.uv, col = [];
-    for (let i = 0; i < p.count; i++) { const x = p.getX(i), z = p.getZ(i), y = groundY(x, z); p.setY(i, y - 0.01); uv.setXY(i, x / 5, z / 5); const k = 0.62 + N.fbm(x / 40 + 3, z / 40 + 3, 5) * 0.75 + y * 0.3, w = N.fbm(x / 90 + 9, z / 90 + 9, 4); col.push(k * (0.94 + w * 0.14), k, k * (1.02 - w * 0.2)); }
-    g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.computeVertexNormals(); scene.add(new THREE.Mesh(g, M.ground));
+    const E = 0.8; for (let c = 0; c < 5; c++) {
+      const g = new THREE.PlaneGeometry(240, 100, 120, 60); g.rotateX(-PI / 2); g.translate(0, 0, -50 - c * 100);
+      const p = g.attributes.position, uv = g.attributes.uv, nn = g.attributes.normal, col = [], v = new THREE.Vector3();
+      for (let i = 0; i < p.count; i++) { const x = p.getX(i), z = p.getZ(i), y = groundY(x, z); p.setY(i, y - 0.01); uv.setXY(i, x / 5, z / 5); v.set((groundY(x - E, z) - groundY(x + E, z)) / (2 * E), 1, (groundY(x, z - E) - groundY(x, z + E)) / (2 * E)).normalize(); nn.setXYZ(i, v.x, v.y, v.z); const k = 0.62 + N.fbm(x / 40 + 3, z / 40 + 3, 5) * 0.75 + Math.max(-0.35, y) * 0.3, w = N.fbm(x / 90 + 9, z / 90 + 9, 4), D = z < -125 ? Math.min(1, (-125 - z) / 20) * 0.14 : 0; col.push(k * (0.94 + w * 0.14 - D), k * (1 - D * 0.7), k * (1.02 - w * 0.2 - D)); }
+      g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); const m = new THREE.Mesh(g, M.ground); scene.add(m); K.far.push([m, -100 - c * 100, -c * 100]);
+    }
     for (const [x, z, w, d] of [[-73, 50, 94, 101], [73, 50, 94, 101], [0, 73, 53, 54]]) { const q = new THREE.PlaneGeometry(w, d), u = q.attributes.uv; q.rotateX(-PI / 2); for (let i = 0; i < 4; i++) u.setXY(i, u.getX(i) * w / 5, u.getY(i) * d / 5); put(q, M.ground, x, -0.03, z, { tint: 0xf0f0e8 }); }
-    const pos = [], u2 = [], idx = []; let n = 0; for (let z = -P - 0.9; z > -126; z -= 1) { const x = roadX(z), s = (roadX(z - 0.5) - roadX(z + 0.5)), l = Math.hypot(s, 1), nx = 1 / l, nz = s / l; for (const e of [-1, 1]) { pos.push(x + e * 2.7 * nx, 0.02, z + e * 2.7 * nz); u2.push(e < 0 ? 0 : 1, -z / 12); } if (n) idx.push(n * 2 - 2, n * 2 - 1, n * 2 + 1, n * 2 - 2, n * 2 + 1, n * 2); n++; }
+    const pos = [], u2 = [], idx = []; let n = 0, base = 0; for (let z = -P - 0.9; z > K.END; z -= 1) { if (K.GAPS.some(([a, b]) => z > a && z < b)) { n = 0; base = pos.length / 3; continue; } const x = roadX(z), s = (roadX(z - 0.5) - roadX(z + 0.5)), l = Math.hypot(s, 1), nx = 1 / l, nz = s / l; for (const e of [-1, 1]) { pos.push(x + e * 2.7 * nx, 0.02, z + e * 2.7 * nz); u2.push(e < 0 ? 0 : 1, -z / 12); } const b = base + n * 2; if (n) idx.push(b - 2, b - 1, b + 1, b - 2, b + 1, b); n++; }
     const rg = new THREE.BufferGeometry(); rg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); rg.setAttribute('uv', new THREE.Float32BufferAttribute(u2, 2)); rg.setIndex(idx); rg.computeVertexNormals(); scene.add(new THREE.Mesh(rg, mat({ map: TEX.road(), alphaTest: 0.5, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })));
     for (const [dx, z, a, b] of [[-1.2, -16, 0.7, 0.5], [1.4, -24, 0.5, 1.4], [-1.2, -39, 0.5, 1.6], [0.8, -52, 1.0, 0.7], [-0.9, -61, 0.6, 1.3], [1.1, -77, 0.6, 1.0], [-1.0, -92, 0.9, 0.7]]) { const s = new THREE.Shape(); for (let i = 0; i <= 12; i++) { const t = i / 12 * 6.283, q = 0.75 + N.at(8, i % 12 / 12, Math.abs(dx) / 3) * 0.5; s[i ? 'lineTo' : 'moveTo'](Math.cos(t) * a * q, Math.sin(t) * b * q); } const w = new THREE.ShapeGeometry(s); w.rotateX(-PI / 2); put(w, air.water, roadX(z) + dx, 0.05, z); }
   }
@@ -169,8 +171,8 @@ export function buildWild(K) {
     else put(stone(i + 3).scale(bw, bh, bd), M.concrete, x, y - 0.04, z, { rot: [0, (i % 4) * PI / 2 * 0, 0], tint: [0x9a9a88, 0x8a8c7c, 0xa09a8a][i % 3] });
   }
   // and the woods proper, thickening away from the road
-  for (let i = 0; i < 1500 && birch.length + fir.length < 470; i++) {
-    const z = -20 - r() * 150, x = (r() - 0.5) * 124, off = Math.abs(x - roadX(Math.max(z, -125))); if (off < 9.5 || !free(x, z, 1) || r() > clamp((off - 6) / 16) + 0.15) continue;
+  for (let i = 0; i < 1500 && birch.length + fir.length < 400; i++) {
+    const z = -20 - r() * 104, x = (r() - 0.5) * 124, off = Math.abs(x - roadX(Math.max(z, -125))); if (off < 9.5 || !free(x, z, 1) || r() > clamp((off - 6) / 16) + 0.15) continue;
     if (placed.some(([a, b]) => Math.abs(a - x) < 2.7 && Math.abs(b - z) < 2.7)) continue; placed.push([x, z]); tree(x, z, 1.05);
   }
   for (let i = 0; i < 70; i++) { const s = i % 2 ? 1 : -1; tree(s * (31 + r() * 32), 4 + r() * 60, 1.1); }                                                    // and behind the town
@@ -180,7 +182,7 @@ export function buildWild(K) {
   { const g = [], tall = []; for (let i = 0; i < 9000 && g.length < 3600; i++) { const z = -11 - r() * 118, x = roadX(z) + (r() - 0.5) * 74, off = Math.abs(x - roadX(z)); if (off < 2.3 || (x > 7.5 && x < 34 && z < -74 && z > -98) || (Math.abs(z - railZ) < 1.7 && r() < 0.8) || (x > -7 && x < 1.3 && z < -34 && z > -41) || (Math.hypot(x - O.x, z - O.z) < 7.5) || N.fbm(x / 25 + 9, z / 25 + 9, 5) < 0.42 + (off < 5 ? -0.12 : 0)) continue; g.push([x, groundY(x, z) - 0.05, z, 0.6 + r() * 0.9, r() * 3.1]); }
     for (let i = 0; i < 1100; i++) { const x = -10 - r() * 42, z = -43 - r() * 18; tall.push([x, groundY(x, z) - 0.08, z, 1.0 + r() * 0.7, r() * 3.1]); } many(cross(1.15, 0.62), M.grass, g); many(cross(1.1, 0.95), card(M.grass.map, { color: 0xe0cc98 }), tall); }
   // far off: blocks nobody has lit a window in for years
-  { const T = lit(TEX.flats(12, 8, 0, 4).map); for (const [x, z, w, h, a] of [[-78, -92, 44, 25, 0.5], [-20, -168, 38, 21, -0.1], [34, -160, 30, 25, 0.3], [78, -120, 40, 21, -0.6]]) { const A = at(x, -1, z, a); block(0, 0, 0, w, h, 10, T, { fit: true, ao: 0, at: A }); block(0, h, 0, w + 0.4, 0.5, 10.4, M.dark, { ao: 0, at: A }); } }
+  { const T = lit(TEX.flats(12, 8, 0, 4).map); for (const [x, z, w, h, a] of [[-78, -92, 44, 25, 0.5], [-84, -150, 38, 21, 0.7], [82, -160, 30, 25, -0.4], [78, -120, 40, 21, -0.6]]) { const A = at(x, -1, z, a); block(0, 0, 0, w, h, 10, T, { fit: true, ao: 0, at: A }); block(0, h, 0, w + 0.4, 0.5, 10.4, M.dark, { ao: 0, at: A }); } }
 
   const ramp = (x, a, b) => { const k = clamp((x - a) / (b - a)); return k * k * (3 - 2 * k); };
   return { stores, update: (dt, t) => { for (const f of moving) f(dt, t); }, fogAt: (x, z) => ramp(-z, 50, 62) - ramp(-z, 76, 90) };       // the fog lies along the railway
