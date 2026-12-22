@@ -53,15 +53,18 @@ button:focus-visible,input:focus-visible{outline:2px solid #e4e6df;outline-offse
 #checks p{margin:8px 0 0;font-size:12px;color:#8c9088}
 .keys{font-size:13px;color:#8c9088;margin-top:18px;line-height:1.7}
 #deadName{color:#8a1f1c}
+  #prompt { position: fixed; left: 50%; bottom: 7vh; transform: translateX(-50%); font: 15px/1.4 inherit; color: #d8d2bd; background: rgba(10,10,8,.5); padding: 4px 12px; opacity: 0; transition: opacity .15s; pointer-events: none; text-align: center; max-width: 90vw; }
+  #prompt.on { opacity: 1; }
+  .sky { display: flex; gap: 6px; flex-wrap: wrap; } .sky button { margin: 0; padding: 6px 10px; font-size: 13px; opacity: .6; } .sky button.on { opacity: 1; outline: 1px solid currentColor; }
 </style>
 </head>
 <body>
 <canvas id="view"></canvas>
 <div id="vig"></div><div id="insane"></div><div id="hurt"></div><div id="cross"></div><div id="loot"></div><div id="guard"></div>
-<div id="msg"></div><div id="debug"></div><div id="checks"><h2>Co-op checklist</h2><ul id="checkList"></ul><p>L to close · click to tick</p></div><div id="stats"></div>
+<div id="msg"></div><div id="prompt"></div><div id="debug"></div><div id="checks"><h2>Co-op checklist</h2><ul id="checkList"></ul><p>L to close · click to tick</p></div><div id="stats"></div>
 <div id="title" class="screen"><div class="card">
   <h1>Lulla<span>bye</span></h1>
-  <p>Grey-box test. Headphones on: the song tells you where it is.</p>
+  <p>Headphones on: the song tells you where she is.</p>
   <input id="name" maxlength="24" placeholder="Your name" autocomplete="off"><button id="enter" type="button">Enter</button>
   <fieldset class="mods"><legend>You are</legend>
     <label><input type="radio" name="look" id="look-hood"> Hooded parka, lantern</label>
@@ -71,7 +74,7 @@ button:focus-visible,input:focus-visible{outline:2px solid #e4e6df;outline-offse
     <label><input type="checkbox" id="m-lullaby" checked> The Lullaby</label>
     <label><input type="checkbox" id="m-shambler" checked> Shamblers</label>
   </fieldset>
-  <div class="keys">W A S D walk · Shift sprint (loud) · C crouch (quiet) · G throw a stone · F use (hold to search; the shelter hatch) · T take from a store or the stash · B bandage · hold R mend a gate (supplies) · Q / E peek<br>Left click attack (hold: heavy) · right click block · Space jump · hold V zoom<br>N noise rings · Tab stats · L co-op checklist</div>
+  <div class="keys">W A S D walk · Shift sprint (loud) · C crouch (quiet) · G throw a stone · F use (hold to search; the shelter hatch) · T take from a store or the stash · B bandage · X lantern or torch · hold R mend a gate (supplies) · Q / E peek<br>Left click attack (hold: heavy) · right click block · Space jump · hold V zoom<br>N noise rings · Tab stats · L co-op checklist</div>
 </div></div>
 <div id="menu" class="screen gone"><div class="card">
   <h1 style="font-size:40px">Lulla<span>bye</span></h1>
@@ -81,11 +84,14 @@ button:focus-visible,input:focus-visible{outline:2px solid #e4e6df;outline-offse
     <label><input type="checkbox" id="mm-shambler"> Shamblers</label>
   </fieldset>
   <button id="raid" type="button" style="margin:0 0 14px">Start a test raid</button>
+  <fieldset class="mods"><legend>The hour (testing, for everyone)</legend><div class="sky">
+    <button type="button" id="sky-auto" class="on">As it comes</button><button type="button" id="sky-day">Day</button><button type="button" id="sky-night">Night</button><button type="button" id="sky-fog">Fog</button>
+  </div></fieldset>
   <div class="sliders">
     <label>Mouse <input type="range" id="sens" min="0.4" max="2.5" step="0.05" value="1"></label>
     <label>Volume <input type="range" id="volume" min="0" max="1" step="0.05" value="1"></label>
   </div>
-  <div class="keys">W A S D walk · Shift sprint (loud) · C crouch (quiet) · G throw a stone · F use (hold to search; the shelter hatch) · T take from a store or the stash · B bandage · hold R mend a gate (supplies) · Q / E peek<br>Left click attack (hold: heavy) · right click block · Space jump · hold V zoom<br>N noise rings · Tab stats · L co-op checklist · Esc this menu</div>
+  <div class="keys">W A S D walk · Shift sprint (loud) · C crouch (quiet) · G throw a stone · F use (hold to search; the shelter hatch) · T take from a store or the stash · B bandage · X lantern or torch · hold R mend a gate (supplies) · Q / E peek<br>Left click attack (hold: heavy) · right click block · Space jump · hold V zoom<br>N noise rings · Tab stats · L co-op checklist · Esc this menu</div>
   <p class="note">The world doesn't stop while you're here.</p>
 </div></div>
 <div id="dead" class="screen"><div class="card">

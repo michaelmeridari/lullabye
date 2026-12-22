@@ -1,16 +1,22 @@
-// The grey-box world for the first slice (concept doc, Overview › First milestone):
-// a gatehouse yard (food store, one shop, one shelter, the plaque), one hand-built winding road
-// of 7 blocks (10 m each) out to one outpost. Plain grey shapes on purpose: rules before art.
+// The world: what's solid, what works (gates, winches, hatch, the shop's stock) and how the monsters find their way.
+// What it all looks like is in town.js and wild.js, built from the same numbers with the kit (kit.js).
+// A gatehouse town (food store, shop, town hall, a shelter under the yard, flats at the back) and one winding road
+// of 7 blocks out to one outpost.
 //
-//   const W = buildWorld(scene);
+//   const W = buildWorld(scene, air);
 //   W.isSafe(x, z)        inside the town or the outpost (monsters never go in)
 //   W.path(ax, az, bx, bz)    a route round the solid things, as waypoints (for the monsters)
 //   W.canSee(ax, az, bx, bz, headB, eyeA)  true if the line from A's eyes to B's head clears everything
 //   W.collide(x, z, r)    pushes a circle of radius r out of the solid boxes: returns [x, z]
+//   W.groundY(x, z)       how high the ground is drawn there: for the eye only, the rules all run on the flat
 //   W.spots               where things are: spawn, food, shop, shelter, plaque, outpost
 //   W.bounds              the wild's edges, for the monsters' wandering
 //   W.blockAt(z)          which block of the road (1 to 7) you're in, 0 in town
 import * as THREE from 'three';
+import { createKit } from './kit.js';
+import { mat, blockGeo, loft, noiseTile, TEX } from './art.js';
+import { buildTown } from './town.js';
+import { buildWild } from './wild.js';
 
 const BLOCK = 15, BLOCKS = 7;   // m per block: 7 blocks of wild between the gate and the outpost
 export const PASSAGE = 10;  // m: the gatehouse passage runs from the town wall (z 0) out to the outer gate (z -10)
@@ -19,111 +25,75 @@ export const roadX = (z) => { const u = Math.max(0, -z - PASSAGE); return Math.s
 // the shelter, under the yard, and its stairs up (x, z extents; floor height)
 const ROOM = { x0: 9.5, x1: 15.5, z0: 6, z1: 12, floor: -3 }, STAIR = { x0: 11.5, x1: 13.5, z0: 2, z1: 6 };
 const OUTPOST = { x: roadX(-(BLOCKS * BLOCK + 6)), z: -(BLOCKS * BLOCK + 6), r: 7 };
+export const TOWN = { x0: -26, x1: 26, z0: 0, z1: 46 };   // inside the wall
 
-const label = (text) => {
-  const c = document.createElement('canvas'); c.width = 256; c.height = 64;
-  const g = c.getContext('2d');
-  g.fillStyle = 'rgba(0,0,0,.55)'; g.fillRect(0, 0, 256, 64);
-  g.fillStyle = '#e8e8e0'; g.font = 'bold 28px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.fillText(text, 128, 32);
-  const t = new THREE.CanvasTexture(c); t.magFilter = THREE.NearestFilter;
-  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthWrite: false }));
-  s.scale.set(3, 0.75, 1);
-  return s;
-};
-
-export function buildWorld(scene) {
+export function buildWorld(scene, air) {
   const boxes = [], hatchLeaves = [], stockCrates = [];
   let blocked = null;                     // the route grid in use
   const grids = new Map();                // one per body size (the Lullaby is wider than a shambler); rebuilt when a gate moves
-  const grey = (v) => new THREE.MeshLambertMaterial({ color: v });
-  const box = (x, y, z, w, h, d, color = 0x8a8a84, solid = true, name) => {
-    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), grey(color));
-    m.position.set(x, y + h / 2, z); scene.add(m);
-    if (solid) boxes.push({ x0: x - w / 2, x1: x + w / 2, z0: z - d / 2, z1: z + d / 2, y0: y, h: y + h });
-    if (name) { const l = label(name); l.position.set(x, y + h + 0.8, z); scene.add(l); }
-    return m;
+  const K = createKit(scene, air, boxes), { M, block, solid, rod } = K, PW = 1.0;      // PW: half-width, the passage and its gates are 2 m wide
+  // the ground out there rises and falls a little, away from the road, the town and the outpost
+  const N = noiseTile(41), c01 = (x) => Math.max(0, Math.min(1, x));
+  const railZ = -68;
+  const groundY = (x, z) => {
+    if (z > -13) return z > -1 ? 0 : (N.fbm(x / 60 + 5, z / 60 + 5, 4) - 0.45) * 1.2 * c01((Math.abs(x) - 30) / 10);
+    const off = Math.abs(x - roadX(z)), away = c01((off - 3.6) / 5) * c01((-z - 14) / 8) * c01((Math.hypot(x - OUTPOST.x, z - OUTPOST.z) - 9) / 5) * c01((Math.abs(z - railZ) - 2.6) / 3), far = 1 + c01((off - 24) / 20) * 2;
+    return (N.fbm(x / 46 + 5, z / 46 + 5, 4) - 0.44) * 1.5 * far * away - 0.22 * Math.exp(-Math.pow((off - 2.9) / 0.6, 2)) * c01((-z - 16) / 5) * c01((Math.hypot(x - OUTPOST.x, z - OUTPOST.z) - 8) / 3) * c01((Math.abs(z - railZ) - 2.6) / 2);
   };
+  Object.assign(K, { roadX, groundY, PASSAGE, ROOM, STAIR, OUTPOST, TOWN, PW, BLOCK, BLOCKS, railZ, crates: stockCrates });
 
-  // ground: the town paving, the wild
-  // (flat sheets with a hole cut where the shelter's stairs go down)
-  const sheet = (x0, x1, z0, z1, y, colour) => {
-    const s = new THREE.Shape(); s.moveTo(x0, -z1); s.lineTo(x1, -z1); s.lineTo(x1, -z0); s.lineTo(x0, -z0); s.lineTo(x0, -z1);
-    const hole = new THREE.Path(); hole.moveTo(STAIR.x0, -STAIR.z0); hole.lineTo(STAIR.x1, -STAIR.z0); hole.lineTo(STAIR.x1, -STAIR.z1); hole.lineTo(STAIR.x0, -STAIR.z1); hole.lineTo(STAIR.x0, -STAIR.z0);
-    s.holes.push(hole);
-    const m = new THREE.Mesh(new THREE.ShapeGeometry(s), grey(colour)); m.rotation.x = -Math.PI / 2; m.position.y = y; scene.add(m);
-  };
-  sheet(-80, 80, -150, 50, 0, 0x4a4c48);
-  sheet(-15, 15, 0, 22, 0.01, 0x6c6c66);
+  // ---------- the wall and the gatehouse ----------
+  const { x0: TX0, x1: TX1, z1: TZ1 } = TOWN;
+  for (const s of [-1, 1]) solid(Math.min(s * 2, s * 62), Math.max(s * 2, s * 62), -0.5, 0.5, 4);     // (the fence runs on past the town, so there's no way round)
+  solid(TX0 - 0.5, TX0 + 0.5, 0, TZ1, 4); solid(TX1 - 0.5, TX1 + 0.5, 0, TZ1, 4); solid(TX0 - 0.5, TX1 + 0.5, TZ1 - 0.5, TZ1 + 0.5, 4);
+  // the gatehouse: an airlock. A walled passage two people wide, out from a town door to an outer gate, each worked
+  // by hand. Inside it nothing out there can see you; the outer gate has a spy slit.
+  for (const s of [-1, 1]) solid(Math.min(s * PW, s * (PW + 1)), Math.max(s * PW, s * (PW + 1)), -PASSAGE / 2 - (PASSAGE + 1.4) / 2, -PASSAGE / 2 + (PASSAGE + 1.4) / 2, 4.2);
 
-  // the road: a strip of darker segments following roadX, a block marker every 10 m
-  for (let z = -PASSAGE; z > -BLOCKS * BLOCK; z -= 1) {
-    const seg = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 1.05), grey(0x5a5650));
-    seg.rotation.x = -Math.PI / 2; seg.position.set(roadX(z - 0.5), 0.02, z - 0.5);
-    seg.rotation.z = -Math.atan(roadX(z - 1) - roadX(z)); scene.add(seg);
-  }
-  for (let b = 1; b <= BLOCKS; b++) {
-    const z = -b * BLOCK + 5, x = roadX(z) + 2.6;
-    box(x, 0, z, 0.25, 1.2, 0.25, 0x9a9a90, false);
-    const l = label(`block ${b}`); l.scale.set(1.6, 0.4, 1); l.position.set(x, 1.6, z); scene.add(l);
-  }
-
-  // the gatehouse yard (town). The wall runs along z = 0 with the gate on the road.
-  box(-9.5, 0, 0, 15, 4, 1, 0x7a7a74); box(9.5, 0, 0, 15, 4, 1, 0x7a7a74);
-  // the gatehouse: an airlock. A walled passage two people wide, out from a one-person town door to a one-person
-  // outer gate, each worked by hand. Inside it nothing out there can see you; the outer gate has a spy slit.
-  const PW = 1.0;                                              // half-width: the passage and its gates are 2 m wide
-  box(-PW - 0.5, 0, -PASSAGE / 2, 1.0, 4.2, PASSAGE + 1.4, 0x6a6a64); box(PW + 0.5, 0, -PASSAGE / 2, 1.0, 4.2, PASSAGE + 1.4, 0x6a6a64);
-  box(0, 4.2, -PASSAGE / 2, PW * 2 + 2, 0.5, PASSAGE + 1.4, 0x5e5e58, false);                 // roofed over
-  box(-PW - 0.6, 0, -PASSAGE - 0.45, 1.2, 5, 0.9, 0x5a5a54, false, 'Gatehouse'); box(PW + 0.6, 0, -PASSAGE - 0.45, 1.2, 5, 0.9, 0x5a5a54, false);
-  for (const lz of [-PASSAGE * 0.28, -PASSAGE * 0.72]) {     // two lamps down the passage
-    const lamp = new THREE.PointLight(0xffc98a, 0.6, 6.5); lamp.position.set(0, 3.4, lz); scene.add(lamp);
-    const bulb = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.2, 0.15), new THREE.MeshBasicMaterial({ color: 0xffd9a0 })); bulb.position.copy(lamp.position); scene.add(bulb);
-  }
-  const passFloor = new THREE.Mesh(new THREE.PlaneGeometry(PW * 2, PASSAGE), grey(0x5e5c56)); passFloor.rotation.x = -Math.PI / 2; passFloor.position.set(0, 0.015, -PASSAGE / 2); scene.add(passFloor);
   // winches: a drum set into the wall with its round face towards you, and a spoked wheel on that face that
   // turns while someone winds it. Two per gate (either side). fx, fz: the way the face points, out from the wall.
   const winchSpokes = {};
+  const mesh = (g, m, x = 0, y = 0, z = 0, into = scene) => { const o = new THREE.Mesh(g, m); o.position.set(x, y, z); into.add(o); return o; };
+  const cyl = (r, len) => loft([[-len / 2, r, r], [len / 2, r, r]], { sides: 9, box: 1, shade: 0 });
   const winch = (name, x, z, fx, fz) => {
     const g = new THREE.Group(); g.position.set(x, 1.15, z); g.rotation.y = Math.atan2(fx, fz); scene.add(g);
-    const iron = grey(0x2e2e2c), dark = grey(0x3a3632);
-    const drum = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.22, 10), dark); drum.rotation.x = Math.PI / 2; drum.position.z = 0.11; g.add(drum);
-    const plate = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.55, 0.04), iron); plate.position.z = 0.0; g.add(plate);   // bolted to the wall
+    mesh(cyl(0.2, 0.22), M.rust, 0, 0, 0.11, g).rotation.x = Math.PI / 2;
+    mesh(blockGeo(0.6, 0.6, 0.04, 1, { ao: 0 }), M.dark, 0, 0, 0, g);                                    // bolted to the wall
+    for (const a of [-1, 1]) for (const b of [-1, 1]) mesh(blockGeo(0.05, 0.05, 0.03, 1, { ao: 0 }), M.steel, a * 0.25, b * 0.25, 0.03, g);
+    mesh(blockGeo(0.64, 0.12, 0.03, 1, { ao: 0 }), M.hazard, 0, 0.42, 0.0, g);
     const wheel = new THREE.Group(); wheel.position.z = 0.25; g.add(wheel);
-    const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.06, 8), iron); hub.rotation.x = Math.PI / 2; wheel.add(hub);
+    mesh(cyl(0.06, 0.06), M.steel, 0, 0, 0, wheel).rotation.x = Math.PI / 2;
+    { const rim = new THREE.TorusGeometry(0.3, 0.018, 4, 14); rim.setAttribute('color', new THREE.Float32BufferAttribute(new Array(rim.attributes.position.count * 3).fill(1), 3)); mesh(rim, M.steel, 0, 0, 0, wheel); }
     for (let i = 0; i < 6; i++) {
       const arm = new THREE.Group(); arm.rotation.z = i / 6 * Math.PI * 2; wheel.add(arm);
-      const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.3, 0.035), iron); spoke.position.y = 0.15; arm.add(spoke);
-      const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.1, 6), grey(0x5a4a36)); grip.rotation.x = Math.PI / 2; grip.position.set(0, 0.3, 0.04); arm.add(grip);
+      mesh(blockGeo(0.035, 0.3, 0.035, 1, { ao: 0 }), M.steel, 0, 0.15, 0, arm); if (i % 2 === 0) mesh(cyl(0.025, 0.1), M.planks, 0, 0.3, 0.05, arm).rotation.x = Math.PI / 2;
     }
     winchSpokes[name] = wheel;
   };
-  winch('inside', PW - 0.02, -PASSAGE + 0.75, -1, 0);      // the outer gate's, on the passage wall
-  winch('outside', PW + 0.6, -PASSAGE - 0.9, 0, -1);       // and on the gatehouse front, facing the wild
-  winch('townIn', PW - 0.02, -0.9, -1, 0);                 // the town gate's, on the passage wall
-  winch('townOut', PW + 0.6, 0.5, 0, 1);                   // and on the town side of the wall
+  winch('inside', PW - 0.05, -PASSAGE + 0.75, -1, 0);      // the outer gate's, on the passage wall
+  winch('outside', PW + 0.6, -PASSAGE - 0.92, 0, -1);      // and on the gatehouse front, facing the wild
+  winch('townIn', PW - 0.05, -0.9, -1, 0);                 // the town gate's, on the passage wall
+  winch('townOut', PW + 0.6, 0.72, 0, 1);                  // and on the town side of the wall
   const spinWinch = (name, a) => { if (winchSpokes[name]) winchSpokes[name].rotation.z += a; };
-  // a beam over each pair of gates, so there's no gap above them
-  for (const zEnd of [-PASSAGE, -0.1]) box(0, 3.6, zEnd, PW * 2, 0.6, 0.5, 0x4a4640, false);
   // a pair of gate leaves that part in the middle and slide into the side walls (the outer pair has a spy slit)
-  const leaves = (z, slit, colour) => {
+  const leaves = (z, slit, skin) => {
     const pair = [];
     for (const s of [-1, 1]) {
       const g = new THREE.Group(); g.position.set(s * PW / 2, 0, z); scene.add(g);
-      const wood = grey(colour), iron = grey(0x2e2e2c), lw = PW;
-      if (slit) {
-        const lo = new THREE.Mesh(new THREE.BoxGeometry(lw, 1.45, 0.22), wood); lo.position.y = 0.725; g.add(lo);
-        const hi = new THREE.Mesh(new THREE.BoxGeometry(lw, 2.0, 0.22), wood); hi.position.y = 2.65; g.add(hi);
-      } else { const d = new THREE.Mesh(new THREE.BoxGeometry(lw, 3.65, 0.22), wood); d.position.y = 1.825; g.add(d); }
-      for (const y of [0.3, 1.2, 2.2, 3.3]) { const b = new THREE.Mesh(new THREE.BoxGeometry(lw + 0.02, 0.1, 0.26), iron); b.position.y = y; g.add(b); }
-      const post = new THREE.Mesh(new THREE.BoxGeometry(0.08, 3.65, 0.27), iron); post.position.set(-s * (lw / 2 - 0.04), 1.825, 0); g.add(post);   // the meeting edge
+      const lw = PW;
+      if (slit) { mesh(blockGeo(lw, 1.45, 0.18, 2), skin, 0, 0.725, 0, g); mesh(blockGeo(lw, 2.0, 0.18, 2, { ao: 0 }), skin, 0, 2.65, 0, g); }
+      else mesh(blockGeo(lw, 3.65, 0.18, 2), skin, 0, 1.825, 0, g);
+      for (const y of [0.3, 1.2, 2.2, 3.3]) mesh(blockGeo(lw + 0.02, 0.12, 0.25, 1, { ao: 0 }), M.rust, 0, y, 0, g);
+      mesh(blockGeo(0.09, 3.65, 0.27, 1, { ao: 0 }), M.dark, -s * (lw / 2 - 0.045), 1.825, 0, g);         // the meeting edge
+      // where it's been beaten in and mended: boards across the outside, no two the same
+      for (const [bx, by, bw, a] of s < 0 ? [[0.05, 0.75, 0.86, 0.09], [-0.05, 2.7, 0.8, -0.12]] : [[0, 1.0, 0.82, -0.07], [0.06, 1.85, 0.7, 0.1]]) if (!slit || by < 1.2 || by > 1.9) mesh(blockGeo(bw, 0.2, 0.05, 1, { ao: 0 }), M.planks, bx, by, -0.14, g).rotation.z = a;
       pair.push({ g, s });
     }
     const f = (k) => { for (const { g, s } of pair) g.position.x = s * (PW / 2 + k * PW * 0.92); };   // k 0 shut .. 1 slid into the walls
     f.show = (on) => { for (const { g } of pair) g.visible = on; };
     return f;
   };
-  const slideGate = leaves(-PASSAGE, true, 0x4e4234), slideInner = leaves(-0.1, false, 0x56483a);
+  const slideGate = leaves(-PASSAGE, true, M.sheet), slideInner = leaves(-0.1, false, M.planks);
   // in a raid they can be beaten down: the leaves go, splintered planks lie about, until they're mended
   const broken = { outer: false, inner: false }, wreck = { outer: [], inner: [] };
   const gateBox = { x0: -PW, x1: PW, z0: -PASSAGE - 0.15, z1: -PASSAGE + 0.15, h: 3.65 };
@@ -157,8 +127,8 @@ export function buildWorld(scene) {
     const z = which === 'outer' ? -PASSAGE : -0.1;
     (which === 'outer' ? slideGate : slideInner).show(false);
     let s2 = which === 'outer' ? 3 : 7; const r2 = () => (s2 = (s2 * 16807) % 2147483647) / 2147483647;
-    for (let i = 0; i < 7; i++) {         // planks thrown down where the gate stood
-      const m = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.08, 0.6 + r2() * 1.4), grey(which === 'outer' ? 0x4e4234 : 0x56483a));
+    for (let i = 0; i < 9; i++) {         // boards and torn sheet thrown down where the gate stood
+      const tin = i % 3 === 0, m = new THREE.Mesh(tin ? blockGeo(0.5 + r2() * 0.4, 0.03, 0.6 + r2() * 0.8, 2, { ao: 0 }) : blockGeo(0.2, 0.06, 0.6 + r2() * 1.4, 1, { ao: 0 }), tin && which === 'outer' ? M.sheet : M.planks);
       m.position.set((r2() - 0.5) * 1.8, 0.05 + r2() * 0.1, z + (r2() - 0.5) * 2.4 + (which === 'outer' ? 1.2 : 1.0)); m.rotation.set(r2() * 0.3, r2() * 3, r2() * 0.3);
       scene.add(m); wreck[which].push(m);
     }
@@ -172,92 +142,18 @@ export function buildWorld(scene) {
       if (which === 'outer') { gateUp = true; setGate(0); } else { innerShut = false; setInner(0); }
     }
   };
-  box(-17, 0, 11, 1, 4, 22, 0x7a7a74); box(17, 0, 11, 1, 4, 22, 0x7a7a74); box(0, 0, 22, 35, 4, 1, 0x7a7a74);
-  box(0, 0, 11, 3, 2.2, 3, 0x8c7a5a, true, 'Food store');
-  // the shop: a front room with what's for sale set out on a shelf, and a backroom where the supplies are kept
-  {
-    const X0 = -14.5, X1 = -7.5, Z0 = 3.5, Z1 = 11.5, ZB = 8.5, H = 3, wall = 0x7a8288, t = 0.3;
-    box(X0, 0, (Z0 + Z1) / 2, t, H, Z1 - Z0, wall); box((X0 + X1) / 2, 0, Z1, X1 - X0, H, t, wall); box((X0 + X1) / 2, 0, Z0, X1 - X0, H, t, wall);
-    box(X1, 0, (Z0 + 4.85) / 2, t, H, 4.85 - Z0, wall); box(X1, 0, (6.85 + Z1) / 2, t, H, Z1 - 6.85, wall);      // the front, a doorway at z 4.85 .. 6.85
-    box(X1, 2.3, 5.85, t, H - 2.3, 2.0, wall, false);                                                       // over the doorway
-    box((X0 - 12) / 2, 0, ZB, -12 - X0, H, t, wall); box((-10 + X1) / 2, 0, ZB, X1 + 10, H, t, wall);   // the backroom wall, a doorway in the middle
-    box(-11, 2.3, ZB, 2.0, H - 2.3, t, wall, false);
-    box((X0 + X1) / 2, H, (Z0 + Z1) / 2, X1 - X0 + 0.4, 0.25, Z1 - Z0 + 0.4, 0x5c6266, false);              // the roof
-    const floor = new THREE.Mesh(new THREE.PlaneGeometry(X1 - X0, Z1 - Z0), grey(0x5a544c)); floor.rotation.x = -Math.PI / 2; floor.position.set((X0 + X1) / 2, 0.02, (Z0 + Z1) / 2); scene.add(floor);
-    const sign = label('Shop'); sign.position.set(X1 + 0.3, 3.3, 5.85); scene.add(sign);
-    // the shelf, and what's on it
-    box(X0 + 0.55, 0, 6, 0.8, 0.9, 4, 0x5c4c36);
-    for (const [dx, dz] of [[0, 0], [0.18, 0.12], [-0.1, 0.2], [0.06, -0.18]]) box(X0 + 0.55 + dx, 0.9, 5 + dz, 0.16, 0.12, 0.16, 0x6a6a64, false);   // stones
-    box(X0 + 0.55, 0.9, 7, 0.3, 0.14, 0.22, 0xd8d4c8, false); box(X0 + 0.55, 1.04, 7, 0.22, 0.1, 0.16, 0xe8e4d8, false);                          // bandages
-    const tag = (text, z) => { const l = label(text); l.scale.set(1.5, 0.37, 1); l.position.set(X0 + 0.75, 1.6, z); scene.add(l); };
-    tag('Stones: 2 supplies', 5); tag('Bandage: 1 supply', 7);
-    // the backroom: crates of supplies
-    // one small crate per supply in stock, stacked against the back wall (up to 24: a full backroom)
-    const crateGeo = new THREE.BoxGeometry(0.5, 0.42, 0.5), crateMat = [grey(0x6e5c40), grey(0x7a6646), grey(0x645236)];
-    let n = 0;
-    for (let lvl = 0; lvl < 3; lvl++) for (let row = 0; row < 2; row++) for (let col = 0; col < 4; col++) {
-      const m = new THREE.Mesh(crateGeo, crateMat[(n * 7 + lvl) % 3]);
-      m.position.set(-14 + col * 0.56 + (lvl % 2) * 0.04, 0.21 + lvl * 0.43, 11.0 - row * 0.56); m.rotation.y = ((n * 37) % 9 - 4) * 0.02;
-      m.visible = false; scene.add(m); stockCrates.push(m); n++;
-    }
-    boxes.push({ x0: -14.35, x1: -11.85, z0: 10.15, z1: 11.35, y0: 0, h: 1.3 });   // the stack's corner: solid either way
-    const bl = label('Supplies'); bl.scale.set(1.6, 0.4, 1); bl.position.set(-12.8, 1.9, 10.4); scene.add(bl);
-    const lamp = new THREE.PointLight(0xffc98a, 0.7, 7); lamp.position.set(-11, 2.5, 6.5); scene.add(lamp);
-    const lamp2 = new THREE.PointLight(0xffc98a, 0.5, 4.5); lamp2.position.set(-11, 2.5, 10); scene.add(lamp2);
-  }
-  box(11, 0, 17, 3, 2.5, 0.4, 0x8a8890, true, 'Plaque');
-  // the town hall: where the town's supplies are spent on making it stronger. Three tables, one for each upgrade.
-  {
-    const X0 = -15, X1 = -6.5, Z0 = 14, Z1 = 20.8, H = 3.4, wall = 0x8a8478, t = 0.3;
-    box(X0, 0, (Z0 + Z1) / 2, t, H, Z1 - Z0, wall); box(X1, 0, (Z0 + Z1) / 2, t, H, Z1 - Z0, wall); box((X0 + X1) / 2, 0, Z1, X1 - X0, H, t, wall);
-    box((X0 - 11.75) / 2, 0, Z0, -11.75 - X0, H, t, wall); box((-9.75 + X1) / 2, 0, Z0, X1 + 9.75, H, t, wall);   // the front, a doorway in the middle
-    box(-10.75, 2.4, Z0, 2.0, H - 2.4, t, wall, false);
-    box((X0 + X1) / 2, H, (Z0 + Z1) / 2, X1 - X0 + 0.4, 0.25, Z1 - Z0 + 0.4, 0x6a645a, false);
-    const floor = new THREE.Mesh(new THREE.PlaneGeometry(X1 - X0, Z1 - Z0), grey(0x5e564a)); floor.rotation.x = -Math.PI / 2; floor.position.set((X0 + X1) / 2, 0.02, (Z0 + Z1) / 2); scene.add(floor);
-    const sign = label('Town hall'); sign.position.set(-10.75, 3.7, Z0 - 0.3); scene.add(sign);
-    for (const [x, name] of [[-13.2, 'Gates'], [-10.75, 'Backroom'], [-8.3, 'Stash']]) {
-      box(x, 0, 19.6, 1.6, 0.85, 0.9, 0x5c4c36);                                                   // a table
-      box(x, 0.85, 19.6, 0.9, 0.02, 0.6, 0xd8d0b8, false);                                         // plans laid out on it
-      const l = label(name); l.scale.set(1.6, 0.4, 1); l.position.set(x, 1.7, 19.6); scene.add(l);
-    }
-    const lamp = new THREE.PointLight(0xffc98a, 0.8, 8); lamp.position.set(-10.75, 2.8, 17.5); scene.add(lamp);
-  }
 
-  // the shelter: a room under the yard, with stone steps up into the yard (you wake down here)
+  // ---------- the hatch: two heavy leaves over the stairwell, hinged at the sides, that stand open like cellar doors ----------
   {
-    const R = ROOM, S = STAIR, D = R.floor, H = 2.6, stone = 0x5a5850, dark = 0x403e3a;
-    box((R.x0 + R.x1) / 2, D - 0.2, (R.z0 + R.z1) / 2, R.x1 - R.x0, 0.2, R.z1 - R.z0, 0x4e4a44);          // floor
-    box((R.x0 + R.x1) / 2, D + H, (R.z0 + R.z1) / 2, R.x1 - R.x0 + 0.4, 0.3, R.z1 - R.z0 + 0.4, dark, false); // ceiling
-    box(R.x0 - 0.15, D, (R.z0 + R.z1) / 2, 0.3, H, R.z1 - R.z0, stone); box(R.x1 + 0.15, D, (R.z0 + R.z1) / 2, 0.3, H, R.z1 - R.z0, stone);
-    box((R.x0 + R.x1) / 2, D, R.z1 + 0.15, R.x1 - R.x0, H, 0.3, stone);
-    box((R.x0 + S.x0) / 2, D, R.z0 - 0.15, S.x0 - R.x0, H, 0.3, stone); box((S.x1 + R.x1) / 2, D, R.z0 - 0.15, R.x1 - S.x1, H, 0.3, stone);   // the wall the stairs come through
-    box(S.x0 - 0.15, D, (S.z0 + S.z1) / 2, 0.3, -D, S.z1 - S.z0, stone); box(S.x1 + 0.15, D, (S.z0 + S.z1) / 2, 0.3, -D, S.z1 - S.z0, stone);   // stairwell sides
-    box((S.x0 + S.x1) / 2, D + H, S.z1 + 0.1, S.x1 - S.x0, -D - H, 0.2, dark, false);                     // the wall above the bottom step, up to the yard
-    const steps = 10;
-    for (let i = 0; i < steps; i++) {
-      const top = D + (i + 1) * (-D / steps), zA = S.z1 - (i + 1) * (S.z1 - S.z0) / steps;
-      box((S.x0 + S.x1) / 2, D, zA + (S.z1 - S.z0) / steps / 2, S.x1 - S.x0, top - D, (S.z1 - S.z0) / steps, 0x6a665e, false);
-    }
-    // up top: a low stone surround on three sides, open towards the gate
-    box(S.x0 - 0.25, 0, (S.z0 + S.z1 + 0.5) / 2, 0.5, 0.9, S.z1 - S.z0 + 0.5, stone); box(S.x1 + 0.25, 0, (S.z0 + S.z1 + 0.5) / 2, 0.5, 0.9, S.z1 - S.z0 + 0.5, stone);   // (flush with the top step: room to walk round in front)
-    box((S.x0 + S.x1) / 2, 0, S.z1 + 0.25, S.x1 - S.x0 + 1, 0.9, 0.5, stone, true, 'Shelter');
-    // the hatch: two heavy leaves over the stairwell, hinged at the sides, that swing up and stand open like cellar doors
-    const wood = grey(0x4a3e30), iron = grey(0x2e2e2c), L2 = S.z1 - S.z0, W2 = (S.x1 - S.x0) / 2;
+    const S = STAIR, L2 = S.z1 - S.z0, W2 = (S.x1 - S.x0) / 2;
     for (const side of [-1, 1]) {
       const g = new THREE.Group(); g.position.set(side < 0 ? S.x0 : S.x1, 0.06, (S.z0 + S.z1) / 2); scene.add(g);
-      const leaf = new THREE.Mesh(new THREE.BoxGeometry(W2 - 0.02, 0.08, L2 - 0.04), wood); leaf.position.x = -side * W2 / 2; g.add(leaf);
-      for (const bz of [-L2 * 0.35, 0, L2 * 0.35]) { const b = new THREE.Mesh(new THREE.BoxGeometry(W2 - 0.04, 0.1, 0.12), iron); b.position.set(-side * W2 / 2, 0.01, bz); g.add(b); }
-      const ring = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.05, 0.14), iron); ring.position.set(-side * (W2 - 0.15), 0.06, -L2 * 0.4); g.add(ring);
+      mesh(blockGeo(W2 - 0.02, 0.08, L2 - 0.04, 2, { ao: 0 }), M.green, -side * W2 / 2, 0, 0, g);
+      for (const bz of [-L2 * 0.35, 0, L2 * 0.35]) mesh(blockGeo(W2 - 0.04, 0.11, 0.12, 1, { ao: 0 }), M.rust, -side * W2 / 2, 0.01, bz, g);
+      mesh(blockGeo(0.14, 0.05, 0.14, 1, { ao: 0 }), M.dark, -side * (W2 - 0.15), 0.06, -L2 * 0.4, g);
       hatchLeaves.push({ g, side });
     }
-    // inside: bunks, a table, a lamp
-    for (const [x, z] of [[R.x0 + 0.6, R.z0 + 1.5], [R.x0 + 0.6, R.z0 + 4.2], [R.x1 - 0.6, R.z0 + 4.2]]) box(x, D, z, 1, 0.5, 2.1, 0x5a4a3a);
-    box(R.x1 - 1.0, D, R.z0 + 1.4, 1.2, 0.8, 0.8, 0x6a5440);
-    box((R.x0 + R.x1) / 2, D, R.z1 - 0.45, 1.2, 0.7, 0.7, 0x5c4c36, true, 'Stash');   // a crate: what's hidden here, raiders can't take
-    const lamp = new THREE.PointLight(0xffc98a, 1.0, 8); lamp.position.set((R.x0 + R.x1) / 2, D + 2.2, (R.z0 + R.z1) / 2); scene.add(lamp);
-    const bulb = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.2, 0.15), new THREE.MeshBasicMaterial({ color: 0xffd9a0 })); bulb.position.copy(lamp.position); scene.add(bulb);
   }
-
   // shut, the hatch closes off the top of the stairs: nobody gets in from the yard, and from below you stop on the
   // stairs before your head meets it
   const hatchBox = { x0: STAIR.x0, x1: STAIR.x1, z0: STAIR.z0 - 0.1, z1: STAIR.z0 + 2.1, y0: ROOM.floor, h: 1.2 };
@@ -272,30 +168,8 @@ export function buildWorld(scene) {
     hatchShut = shut;
   };
 
-  // the outpost at the far end: a ring of low walls with a gap on the road
-  for (let i = 0; i < 10; i++) {
-    const a = i / 10 * Math.PI * 2;
-    if (i === 0) continue;                       // the gap faces the road home
-    box(OUTPOST.x + Math.sin(a) * OUTPOST.r, 0, OUTPOST.z + Math.cos(a) * OUTPOST.r, 3.5, 1.6, 0.6, 0x6e6e68);
-  }
-  const ol = label('Outpost'); ol.position.set(OUTPOST.x, 3, OUTPOST.z); scene.add(ol);
-
-  // cover along the road: rocks, trees, a broken wall, to break its view and hide behind
-  const OUTSKIRTS = PASSAGE + 9;   // a clearing in front of the outer gate
-  let seed = 11;
-  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-  for (let i = 0; i < 95; i++) {
-    const z = -3 - rnd() * (BLOCKS * BLOCK - 2), side = rnd() < 0.5 ? -1 : 1;
-    const x = roadX(z) + side * (2.6 + rnd() * 16);
-    const tree = rnd() < 0.55, bw = 1 + rnd() * 2, bh = 0.6 + rnd() * 1.2, bd = 1 + rnd() * 2;
-    if (z > -OUTSKIRTS) continue;                // the outskirts: bare ground between the gate and the wild
-    if (tree) {
-      const t = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.3, 6, 6), grey(0x3c3a36));
-      t.position.set(x, 3, z); scene.add(t);
-      boxes.push({ x0: x - 0.3, x1: x + 0.3, z0: z - 0.3, z1: z + 0.3, h: 3 });
-    } else box(x, 0, z, bw, bh, bd, 0x5c5c58);
-  }
-  box(roadX(-34) - 4.5, 0, -34, 5, 2.2, 0.6, 0x66665f);       // a broken wall near the middle of the road
+  const T = buildTown(K), F = buildWild(K);
+  K.flush();
 
   const spots = {
     spawn: { x: 12.5, z: 10.5 }, shelter: { x: 12.5, z: 10.5 }, food: { x: 0, z: 11 }, shop: { x: -11, z: 10 }, buyStones: { x: -13.4, z: 5 }, buyBandage: { x: -13.4, z: 7 }, upGates: { x: -13.2, z: 18.6 }, upBackroom: { x: -10.75, z: 18.6 }, upStash: { x: -8.3, z: 18.6 },
@@ -316,11 +190,11 @@ export function buildWorld(scene) {
         else { x += r; }
       }
     }
-    return [Math.max(-60, Math.min(60, x)), Math.max(-(BLOCKS * BLOCK + 20), Math.min(21, z))];
+    return [Math.max(-60, Math.min(60, x)), Math.max(-(BLOCKS * BLOCK + 20), Math.min(TOWN.z1 - 1, z))];
   };
   // route finding for the monsters: A* over a 0.5 m grid of the wild, solid boxes grown by the
   // monster's radius so a route never scrapes a wall. Returns waypoints [{x, z}, ...] or null.
-  const G = 0.5, GX0 = -32, GZ0 = -(BLOCKS * BLOCK + 16), GW = 128, GH = Math.ceil((22 - GZ0) / G);   // covers x -32..32, the whole road and outpost, and the town
+  const G = 0.5, GX0 = -32, GZ0 = -(BLOCKS * BLOCK + 16), GW = 128, GH = Math.ceil((TOWN.z1 - GZ0) / G);   // covers x -32..32, the whole road and outpost, and the town
   const buildGrid = (r) => {
     blocked = new Uint8Array(GW * GH);
     for (const b of boxes) {
@@ -350,7 +224,7 @@ export function buildWorld(scene) {
     const h = (k) => { const dx = Math.abs((k % GW) - g[0]), dz = Math.abs(((k / GW) | 0) - g[1]); return Math.max(dx, dz) + 0.414 * Math.min(dx, dz); };
     gs[sk] = 0; push(sk, h(sk));
     let found = false, steps = 0;
-    while (heap.length && steps++ < 20000) {
+    while (heap.length && steps++ < 30000) {
       const k = pop(); if (closed[k]) continue; closed[k] = 1;
       if (k === gk) { found = true; break; }
       const i = k % GW, j = (k / GW) | 0;
@@ -404,7 +278,8 @@ export function buildWorld(scene) {
   };
   const onStairs = (x, z) => x > STAIR.x0 && x < STAIR.x1 && z > STAIR.z0 && z <= STAIR.z1;
   const blockAt = (z) => (z > 0 ? 0 : Math.min(BLOCKS, Math.ceil(-z / BLOCK)));
-  return { isSafe, isSafeLullaby, inPassage, collide, floorAt, canSee, path, boxes, spots, setGate, setInner, spinWinch, PASSAGE, setStock: (k) => stockCrates.forEach((m, i) => { m.visible = i < k; }), setHatch, breakGate, mendGates, onStairs,
+  T.setPath((ax, az, bx, bz) => path(ax, az, bx, bz, 0.35));
+  return { isSafe, isSafeLullaby, fighters: T.fighters, setFighters: T.setFighters, refuge: T.refuge, inPassage, collide, floorAt, canSee, path, boxes, spots, groundY, town: TOWN, update: (dt, t, at) => { T.update(dt, t, at); F.update(dt, t, at); }, indoors: T.indoors, fogAt: F.fogAt, setFood: T.setFood, setRaid: T.setRaid, bell: T.bell, setPlaque: T.setPlaque, setStash: T.setStash, setGate, setInner, spinWinch, PASSAGE, setStock: (k) => stockCrates.forEach((m, i) => { m.visible = i < k; }), setHatch, breakGate, mendGates, onStairs,
     gateShut: () => boxes.includes(gateBox), innerShut: () => boxes.includes(innerBox), hatchShut: () => hatchShut, broken,
     hatch: { top: { x: (STAIR.x0 + STAIR.x1) / 2, z: STAIR.z0 - 0.4 }, below: { x: (STAIR.x0 + STAIR.x1) / 2, z: STAIR.z0 + 2.6 }, inside: { x: (STAIR.x0 + STAIR.x1) / 2, z: STAIR.z0 + 2.0 } },
     winches: { inside: { x: 0.55, z: -PASSAGE + 0.75 }, outside: { x: 1.6, z: -PASSAGE - 1.35 }, townIn: { x: 0.55, z: -0.9 }, townOut: { x: 1.6, z: 0.95 } }, door: { x: 0, z: -0.1 }, blockAt, bounds: { x0: -30, x1: 30, z0: -BLOCKS * BLOCK, z1: -0.9 } };   // z1: right up to the wall
