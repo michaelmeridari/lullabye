@@ -124,12 +124,12 @@
     "seconds": 3.5
   },
   "hum-m": {
-    "prompt": "A man absent-mindedly humming a slow sad lullaby to himself, mouth closed, quiet, shaky and distracted, very close to the microphone, nervous little breaths between phrases, dry room, solo low deep male voice only, no words, no music, no instruments.",
+    "prompt": "An ordinary middle-aged man with a gruff low voice humming absent-mindedly while doing a chore, mouth closed, an ordinary everyday untrained voice, plain and a bit off-key, a short simple tune with pauses to breathe in through the nose, recorded very close and completely dry in a small room, natural and human. Not ethereal, not haunting, no reverb, no echo, not a trained singer, one person only, no words, no music, no instruments, no background.",
     "seconds": 7,
     "takes": 3
   },
   "hum-f": {
-    "prompt": "A young woman absent-mindedly humming a slow sad lullaby to herself, mouth closed, quiet, shaky and distracted, very close to the microphone, nervous little breaths between phrases, dry room, solo soft female voice only, no words, no music, no instruments.",
+    "prompt": "An ordinary young woman with a normal speaking-pitch voice humming absent-mindedly while doing a chore, mouth closed, an ordinary everyday untrained voice, plain and a bit off-key, a short simple tune with pauses to breathe in through the nose, recorded very close and completely dry in a small room, natural and human. Not ethereal, not haunting, no reverb, no echo, not a trained singer, one person only, no words, no music, no instruments, no background.",
     "seconds": 7,
     "takes": 3
   },
