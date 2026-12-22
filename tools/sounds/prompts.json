@@ -86,5 +86,33 @@
   "gate-break": {
     "prompt": "A heavy wooden gate smashed apart: splintering timber, a loud crack, iron bands snapping and wood crashing to the ground, outdoors, no voices, no music.",
     "seconds": 2.5
+  },
+  "ly-song-hum": {
+    "prompt": "A mother alone humming a slow gentle lullaby to a sleeping baby, mouth closed, soft, breathy and very close, waltz time around 70 bpm, A minor, a simple catchy tune of a few notes, tender and heartbroken, eerie because it never quite resolves. Strictly a cappella solo female voice, wordless, no lyrics, no words, no instruments, no drums, no choir, no other voices. Starts immediately, no intro, steady simple repeating melody that could loop, ends as it began, no fade out.",
+    "seconds": 45,
+    "music": true,
+    "vocals": true,
+    "takes": 1
+  },
+  "ly-song-ooh": {
+    "prompt": "An old eastern European folk lullaby sung on 'ooh' and 'ah' by one woman in a large empty concrete building, slow rocking 6/8, harmonic minor, haunting, beautiful and sad, long natural reverb, thin pure voice. Strictly a cappella solo female voice, wordless, no lyrics, no words, no instruments, no drums, no choir, no other voices. Starts immediately, no intro, steady simple repeating melody that could loop, ends as it began, no fade out.",
+    "seconds": 45,
+    "music": true,
+    "vocals": true,
+    "takes": 1
+  },
+  "ly-song-broken": {
+    "prompt": "A grieving woman trying to hum a lullaby, tired and hoarse, slightly out of tune, voice trembling and nearly breaking between phrases, slow, minor key, simple childlike melody repeated, unsettling, intimate, 1990s cassette recording with faint tape wobble. Strictly a cappella solo female voice, wordless, no lyrics, no words, no instruments, no drums, no choir, no other voices. Starts immediately, no intro, steady simple repeating melody that could loop, ends as it began, no fade out.",
+    "seconds": 45,
+    "music": true,
+    "vocals": true,
+    "takes": 1
+  },
+  "ly-song-box": {
+    "prompt": "An old wind-up music box, slightly out of tune and slowing, playing a simple slow minor-key lullaby in waltz time, with one woman softly humming the same melody along with it, wordless, no lyrics, no drums, no other instruments. Tender, sad and sinister, horror game, starts immediately, steady and loopable, no fade out.",
+    "seconds": 45,
+    "music": true,
+    "vocals": true,
+    "takes": 1
   }
 }
