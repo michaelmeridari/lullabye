@@ -150,7 +150,7 @@ test('a sprint in the open does not get you away once it is locked on', () => {
     if (L.mode === 'grab') break;
     maxD = Math.max(maxD, Math.hypot(p.x - L.x, p.z - L.z));
   }
-  assert.ok(maxD < 9, 'it kept up (furthest ' + maxD.toFixed(1) + ' m)');
+  assert.ok(maxD < 10, 'it kept up (furthest ' + maxD.toFixed(1) + ' m)');
 });
 
 test('a friend makes a noise: it drops you and leaves you be long enough to get away', () => {
@@ -195,4 +195,15 @@ test('locking on, she goes quiet, wails once, then comes; and not again until it
 test('behind her, she hardly sees you', () => {
   const sees = (z) => { const L = createLullaby(0, -30); L.face = Math.PI; stepLullaby(L, 0.05, [{ id: 'a', x: 0, z, moving: true, alive: true }], [], opts); return L.mode === 'listen'; };
   assert.ok(sees(-45), '15 m ahead'); assert.ok(!sees(-25), '5 m behind'); assert.ok(sees(-27.5), 'right behind her');
+});
+
+test('locked on she starts slowly and gathers pace; lose her sight of you and she races', () => {
+  const far = (blind, secs) => { const L = createLullaby(0, -10), p = { id: 'a', x: 0, z: -60, moving: true, alive: true }; L.mode = 'lock'; L.lockId = 'a'; const o = { ...opts, bounds: { x0: -100, x1: 100, z0: -100, z1: -2 }, canSee: () => !blind }, at = [];
+    for (let t = 0; t < secs; t += 0.05) { stepLullaby(L, 0.05, [p], [{ x: p.x, z: p.z, r: 80, by: 'a' }], o); at.push(L.z); } return at; };
+  const s = far(false, 5), h = far(true, 5), went = (a, i, j) => a[i] - a[j];
+  assert.ok(went(s, 0, 19) < 2.2, 'first second: slow'); assert.ok(went(s, 60, 99) > 2 * went(s, 0, 39), 'then much faster'); assert.ok(went(h, 0, 99) > 1.3 * went(s, 0, 99), 'faster still when you have gone from sight');
+});
+test('gone quiet and out of sight, she still loses you in the end', () => {
+  const L = createLullaby(0, -20), p = { id: 'a', x: 0, z: -40, moving: false, alive: true }; L.mode = 'lock'; L.lockId = 'a'; L.senses = [{ x: 0, z: -30, by: 'a', at: 0 }];
+  for (let t = 0; t < RULES.loseLockTime + 0.3; t += 0.05) { p.x = 40; stepLullaby(L, 0.05, [p], [], { ...opts, canSee: () => false }); } assert.notEqual(L.mode, 'lock');
 });

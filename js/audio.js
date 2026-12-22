@@ -172,10 +172,17 @@ export function createAudio() {
     if (!ac) return;
     const takes = buf.wail, t = ac.currentTime, near = Math.max(0, 1 - dist / 28);
     const g = ac.createGain(), lim = ac.createDynamicsCompressor(), p = ac.createPanner(), f = ac.createBiquadFilter(); lim.threshold.value = -14; lim.ratio.value = 20; lim.attack.value = 0.002;
-    g.gain.value = Math.max(0.05, 1.5 * Math.pow(Math.max(0, 1 - dist / 95), 1.6)); f.type = 'lowpass'; f.frequency.value = 1200 + 12000 * Math.max(0, 1 - dist / 60);
+    g.gain.value = Math.max(0.05, 1.3 * Math.pow(Math.max(0, 1 - dist / 95), 1.6)); f.type = 'lowpass'; f.frequency.value = 1200 + 12000 * Math.max(0, 1 - dist / 60);
     p.panningModel = 'HRTF'; p.rolloffFactor = 0; if (p.positionX) { p.positionX.value = x; p.positionY.value = 2.4; p.positionZ.value = z; } else p.setPosition(x, 2.4, z);
     g.connect(f); f.connect(lim); lim.connect(p); p.connect(top);
-    if (takes && takes.length) { const s = ac.createBufferSource(); s.buffer = takes[Math.floor(Math.random() * takes.length)]; s.connect(g); s.start(t); } else A.screech(near);
+    if (takes && takes.length) {
+      const s = ac.createBufferSource(), b = takes[Math.floor(Math.random() * takes.length)], lvl = ac.createGain(); s.buffer = b;
+      if (!b.hit) {                                       // straight in at full voice, and every take as loud as the next
+        const d = b.getChannelData(0), W = Math.floor(b.sampleRate * 0.05), v = []; for (let i = 0; i + W < d.length; i += W) { let e = 0; for (let j = i; j < i + W; j++) e += d[j] * d[j]; v.push(Math.sqrt(e / W)); }
+        const m = Math.max(...v); b.hit = { from: Math.max(0, v.findIndex((q) => q > m * 0.5) - 1) * 0.05, gain: 0.3 / m };
+      }
+      lvl.gain.value = b.hit.gain; s.connect(lvl); lvl.connect(g); s.start(t, b.hit.from);
+    } else A.screech(near);
     if (near > 0.05) {
       out.frequency.cancelScheduledValues(t); out.frequency.setValueAtTime(20000, t); out.frequency.exponentialRampToValueAtTime(Math.max(420, 3000 - 2600 * near), t + 0.25); out.frequency.setValueAtTime(Math.max(420, 3000 - 2600 * near), t + 2.6); out.frequency.exponentialRampToValueAtTime(20000, t + 6.5);
       const o = ac.createOscillator(), og = ac.createGain(); o.frequency.value = 5200; og.gain.setValueAtTime(0.0001, t + 1.4); og.gain.exponentialRampToValueAtTime(0.03 * near, t + 2.6); og.gain.exponentialRampToValueAtTime(0.0001, t + 7); o.connect(og); og.connect(top); o.start(t); o.stop(t + 7.1);

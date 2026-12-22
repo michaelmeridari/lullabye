@@ -17,8 +17,8 @@ import { view } from './senses.js';
 
 export const RULES = {
   driftSpeed: 0.8, huntSpeed: 2.5,
-  lockSpeed: 5.8,           // m/s at the top of a lurch; it averages about 4, the same as your sprint,
-                            // so running keeps you alive but never gets you away: cover and quiet do
+  lockSpeed: 5.8,           // m/s at the top of a lurch at pace 1 (about 4 on average, your sprint). Her pace climbs past that:
+                            // running buys you a quarter of a minute, no more; cover and quiet get you away
   listenTime: 1.2,          // s it stands still, listening, before it hunts
   searchTime: 20,           // s it circles the spot before it gives up
   loseLockTime: 4,          // s without sensing its target before a lock breaks
@@ -28,6 +28,12 @@ export const RULES = {
   headStand: 1.6, headCrouch: 1.0,   // m: where your head is, standing and crouched (sight is checked eyes to head)
   sightLit: 27,             // m: further if you carry a light
   lockSenses: 3, lockWindow: 6,   // sensing the same player this often within this many s locks on
+  // locked on, she gathers pace: a slow, wondering start, as if she can't believe it's you, then faster and faster.
+  // Lose her sight of you and she panics: she comes far quicker than you can run, to where you were.
+  paceStart: 0.35, paceGain: 0.06, paceGrow: 0.26, paceMax: 1.3,   // share of lockSpeed; /s; /s more each second; the most while she can see you
+  paceLost: 1.0, paceLostMax: 1.65,                                // /s when you're out of sight, and the most she reaches
+  paceFade: 0.35,           // /s it ebbs once she's lost you altogether
+  lockedSight: 1.6,         // she sees this much further once she's fixed on you
   wailQuiet: 1.3, wailCry: 1.0, wailEvery: 60,   // s of silence, s she stands wailing before she comes, and s before she'll do it again
   reach: 1.5,               // m: within this while hunting or locked, it grabs you
   bump: 1.2,                // m: walking into it while it drifts makes it listen
@@ -66,11 +72,12 @@ export function stepLullaby(L, dt, players, noises, opts = {}) {
   // it sees poorly: only movement, only close, and never through walls, rocks or trees
   const canSee = opts.canSee || (() => true);
   // best straight ahead, poorly to the side, hardly at all behind (unless she's already locked on to you)
-  const eyesOn = (p) => ((L.mode === 'lock' || L.mode === 'wail') && L.lockId === p.id && L.senses.some((s) => s.by === p.id && L.clock - s.at < 1) ? 1 : view(L.face, p.x - L.x, p.z - L.z));
+  const eyesOn = (p) => ((L.mode === 'lock' || L.mode === 'wail') && L.lockId === p.id && L.senses.some((s) => s.by === p.id && L.clock - s.at < 1) ? R.lockedSight : view(L.face, p.x - L.x, p.z - L.z));
   for (const p of alive) if (p.moving && d2(L, p) <= (p.lit ? R.sightLit : p.crouch ? R.sightCrouch : R.sight) * eyesOn(p) && canSee(L.x, L.z, p.x, p.z, p.crouch ? R.headCrouch : R.headStand, R.eye)) fresh.push({ x: p.x, z: p.z, by: p.id, at: L.clock, seen: true });
   L.senses.push(...fresh);
   L.senses = L.senses.filter((s) => L.clock - s.at <= R.lockWindow);
   const last = fresh[fresh.length - 1];
+  if (L.mode !== 'lock') { L.pace = Math.max(0, (L.pace || 0) - R.paceFade * dt); L.after = 0; }
 
   const go = (mode) => { L.mode = mode; L.t = 0; };
   const moveTo = (tx, tz, speed) => {
@@ -162,7 +169,7 @@ export function stepLullaby(L, dt, players, noises, opts = {}) {
       }
       if (tryGrab()) break;
       // arrived, or stuck behind something for too long: search where it is
-      if (!L.target || moveTo(L.target.x, L.target.z, R.huntSpeed) || L.t > R.huntTime) go('search');
+      if (!L.target || moveTo(L.target.x, L.target.z, Math.max(R.huntSpeed, R.lockSpeed * 0.7 * (L.pace || 0))) || L.t > R.huntTime) go('search');
       break;
     }
     case 'wail': {
@@ -180,7 +187,12 @@ export function stepLullaby(L, dt, players, noises, opts = {}) {
       }
       if (tryGrab()) break;
       const burst = 0.55 + 0.45 * Math.max(0, Math.sin(L.clock * 3));   // lurching: 3.2 to 5.8 m/s
-      moveTo(p.x, p.z, R.lockSpeed * burst);
+      const inSight = canSee(L.x, L.z, p.x, p.z, p.crouch ? R.headCrouch : R.headStand, R.eye); L.after = (L.after || 0) + dt;
+      L.pace = Math.max(L.pace || 0, R.paceStart);
+      if (!inSight) L.pace = Math.min(R.paceLostMax, L.pace + R.paceLost * dt);
+      else if (L.pace < R.paceMax) L.pace = Math.min(R.paceMax, L.pace + (R.paceGain + R.paceGrow * L.after) * dt);
+      else L.pace = Math.max(R.paceMax, L.pace - R.paceFade * dt);                 // there you are again: she steadies
+      moveTo(p.x, p.z, R.lockSpeed * burst * L.pace);
       break;
     }
     case 'search': {
