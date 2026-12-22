@@ -118,5 +118,9 @@
   "ly-scream-f": {
     "prompt": "A woman's sudden terrified scream, raw and desperate, close to the microphone, cut off abruptly at the end, horror, no music.",
     "seconds": 1.6
+  },
+  "ly-wail": {
+    "prompt": "A banshee's ear-splitting wail: one ghostly woman's scream of grief and rage, starts instantly at full force, extremely high and piercing, wavering, layered with an inhuman shriek, dying away at the end, horror, no music, no words.",
+    "seconds": 3.5
   }
 }
