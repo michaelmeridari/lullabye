@@ -4,6 +4,8 @@
 //   game's own shambler: every pose, lost limb and stagger carries on working.
 import * as THREE from 'three';
 import { DEFAULTS, colour } from './looks.js';
+import { ITEMS } from './items.js';
+import { weaponModel } from './gear.js';
 import { mat, loft, merge, paint, mottled, noiseTile, rng, TEX } from './art.js';
 
 const cloth = (base, draw, seed = 2, amt = 0.3) => paint(64, 64, mottled(base, { seed, amt, grain: 0.08 }), draw);
@@ -100,13 +102,6 @@ export function createSurvivor(scene, kind = 'cap', folk = null, look = null) {
     put(neck, loft([[-0.06, 0.125, 0.085, 0, -0.06], [0.03, 0.112, 0.118, 0, -0.012], [0.16, 0.114, 0.13, 0, -0.002], [0.28, 0.108, 0.122, 0, 0.0], [0.34, 0.07, 0.085, 0, -0.008], [0.36, 0.01, 0.02, 0, -0.01]], { arc: [0.62, 1.38], sides: 9 }), k); put(neck, loft([[-0.03, 0.02, 0.016], [0.0, 0.036, 0.026], [0.03, 0.016, 0.014]], { sides: 6 }), k, 0, 0.0, 0.135); for (const s of [-1, 1]) put(neck, loft([[-0.1, 0.022, 0.006], [0, 0.012, 0.01]], { sides: 4 }), k, s * 0.018, -0.01, 0.14).rotation.set(0.15, 0, s * 0.35);
   }
   if (!hooded) {
-    if (!folk) {
-    // a big frame pack: a bedroll across the top, a pot hanging off it
-    const pack = M(cloth(0x5c5338, (c) => { c.fillStyle = 'rgba(20,16,10,0.75)'; c.fillRect(0, 18, 64, 2); c.fillRect(10, 0, 3, 64); c.fillRect(50, 0, 3, 64); c.fillRect(20, 34, 24, 1); grime(c, r, 40); }, 42));
-    put(torso, loft([[0.02, 0.17, 0.09], [0.08, 0.19, 0.115], [0.4, 0.185, 0.11], [0.5, 0.15, 0.08]], { sides: 8, box: 0.45 }), pack, 0, 0, -0.25);
-    const roll = put(torso, loft([[-0.25, 0.085, 0.085], [0.25, 0.085, 0.085]], { sides: 7, box: 1, shade: 0 }), M(cloth(0x6e5e58, (c) => { for (const y of [12, 50]) { c.fillStyle = '#1e1812'; c.fillRect(0, y, 64, 3); } }, 43)), 0, 0.59, -0.25); roll.rotation.z = Math.PI / 2;
-    put(torso, loft([[-0.09, 0.05, 0.05], [0, 0.058, 0.058]], { sides: 7, box: 1 }), M(TEX.rust(9)), 0.2, 0.12, -0.31);
-    }
     for (const s of [-1, 1]) put(torso, loft([[0.06, 0.018, 0.02, s * 0.15, 0.145], [0.32, 0.02, 0.022, s * 0.145, 0.158], [0.5, 0.02, 0.05, s * 0.13, 0.1]], { sides: 4 }), boots);
   }
   // what they carry: the hooded one a storm lantern, the other the pipe
@@ -117,8 +112,20 @@ export function createSurvivor(scene, kind = 'cap', folk = null, look = null) {
   const grip = new THREE.Group(); grip.position.set(0, -0.32, 0.02); R.el.add(grip);
   if (folk) { hand.visible = grip.visible = false; }
   const broom = folk?.broom ? new THREE.Group() : null; if (broom) { R.el.add(broom); broom.position.set(0, -0.3, 0.02); const wood = M(TEX.planks()); put(broom, loft([[-0.95, 0.014, 0.014], [0.45, 0.014, 0.014]], { sides: 5, box: 1 }), wood); put(broom, loft([[-0.3, 0.1, 0.05], [0, 0.03, 0.03]], { sides: 6 }), M(cloth(0x8a7648, null, 47)), 0, -0.9, 0); }
-  put(grip, loft([[-0.62, 0.022, 0.022], [0.16, 0.022, 0.022]], { sides: 6, box: 1 }), iron);
-  const axe = new THREE.Group(); grip.add(axe); { const red = M(cloth(0x7a2018, null, 46)); put(axe, loft([[-0.075, 0.012, 0.13, 0, 0.07], [0.075, 0.012, 0.11, 0, 0.06]], { sides: 6, box: 0.4 }), red, 0, -0.54, 0); put(axe, loft([[-0.09, 0.006, 0.012], [0.09, 0.006, 0.012]], { sides: 4, shade: 0 }), mat({ color: 0xb8b8b0, vertexColors: true }), 0, -0.54, 0.2); } axe.visible = false;
+  // the weapon in their hand, and what they're wearing (packs, armour, overboots): each made the first time it's seen
+  const arms = {}, wears = {}; let armed = '', wearing = null;
+  const wield = (k) => { if (k === armed) return; if (arms[armed]) arms[armed].visible = false; armed = k; if (!arms[k]) { const m = arms[k] = weaponModel(k); m.rotation.x = Math.PI; grip.add(m); } arms[k].visible = true; };
+  const make = {
+    satchel: (w) => { const m = M(cloth(0x5a3c28, (c) => { c.fillStyle = 'rgba(20,14,10,0.8)'; c.fillRect(0, 26, 64, 2); c.fillRect(14, 18, 4, 14); c.fillRect(46, 18, 4, 14); grime(c, r, 40); }, 51)); const b = put(w, loft([[-0.1, 0.15, 0.045], [0.13, 0.15, 0.05], [0.16, 0.13, 0.035]], { sides: 8, box: 0.8 }), m, -0.24, 0.02, -0.06); b.rotation.y = 1.35; const st = put(w, loft([[-0.36, 0.022, 0.008], [0.36, 0.022, 0.008]], { sides: 4, box: 1, shade: 0 }), m, 0.0, 0.32, hooded ? 0.17 : 0.165); st.rotation.set(0.1, 0, -0.62); },
+    ruck: (w) => { const m = M(cloth(0x54563c, (c) => { c.fillStyle = 'rgba(14,14,8,0.8)'; c.fillRect(0, 22, 64, 2); c.fillRect(14, 0, 3, 64); c.fillRect(46, 0, 3, 64); grime(c, r, 40); }, 52)); put(w, loft([[0.06, 0.15, 0.07], [0.12, 0.17, 0.1], [0.38, 0.16, 0.095], [0.47, 0.12, 0.06]], { sides: 8, box: 0.5 }), m, 0, 0, -0.23); for (const s of [-1, 1]) put(w, loft([[0.1, 0.05, 0.05], [0.26, 0.05, 0.05]], { sides: 6, box: 0.7 }), m, s * 0.19, 0, -0.23); },
+    frame: (w) => { const m = M(cloth(0x5c5338, (c) => { c.fillStyle = 'rgba(20,16,10,0.75)'; c.fillRect(0, 18, 64, 2); c.fillRect(10, 0, 3, 64); c.fillRect(50, 0, 3, 64); c.fillRect(20, 34, 24, 1); grime(c, r, 40); }, 42)); put(w, loft([[0.02, 0.17, 0.09], [0.08, 0.19, 0.115], [0.4, 0.185, 0.11], [0.5, 0.15, 0.08]], { sides: 8, box: 0.45 }), m, 0, 0, -0.25);
+      put(w, loft([[-0.25, 0.085, 0.085], [0.25, 0.085, 0.085]], { sides: 7, box: 1, shade: 0 }), M(cloth(0x6e5e58, (c) => { for (const y of [12, 50]) { c.fillStyle = '#1e1812'; c.fillRect(0, y, 64, 3); } }, 43)), 0, 0.59, -0.25).rotation.z = Math.PI / 2; put(w, loft([[-0.09, 0.05, 0.05], [0, 0.058, 0.058]], { sides: 7, box: 1 }), M(TEX.rust(9)), 0.2, 0.12, -0.31); for (const s of [-1, 1]) put(w, loft([[-0.06, 0.012, 0.012], [0.78, 0.012, 0.012]], { sides: 5, box: 1 }), M(TEX.rust(9)), s * 0.17, 0, -0.15); },
+    quilt: (w) => put(w, loft([[-0.02, 0.215, 0.15], [0.2, 0.225, 0.165], [0.44, 0.225, 0.155], [0.53, 0.15, 0.11]], { sides: 9, box: 0.45 }), M(cloth(0x4e5a44, (c) => { for (let y = 4; y < 64; y += 9) { c.fillStyle = 'rgba(0,0,0,0.4)'; c.fillRect(0, y, 64, 1); c.fillStyle = 'rgba(255,255,230,0.1)'; c.fillRect(0, y + 2, 64, 2); } c.fillStyle = '#16180f'; c.fillRect(32, 0, 1, 64); }, 53))),
+    vest: (w) => { const m = M(cloth(0x4c5034, (c) => { c.fillStyle = 'rgba(12,14,6,0.8)'; for (const x of [18, 36, 0, 54]) for (const y of [22, 42]) { c.fillRect(x, y, 12, 1); c.fillRect(x, y + 14, 12, 1); c.fillRect(x, y, 1, 14); c.fillRect(x + 11, y, 1, 14); } c.fillRect(32, 0, 1, 64); grime(c, r, 40); }, 54)); put(w, loft([[0.04, 0.215, 0.155], [0.2, 0.225, 0.175], [0.42, 0.21, 0.165], [0.5, 0.15, 0.13]], { sides: 9, box: 0.55 }), m); for (const s of [-1, 1]) put(w, loft([[0, 0.05, 0.03], [0.11, 0.05, 0.03]], { sides: 6, box: 0.8 }), m, s * 0.09, 0.08, 0.185); },
+    plate: (w) => { const m = M(TEX.rust(14)), n = M(TEX.sheet(35, 0x6a665e)); put(w, loft([[0.02, 0.2, 0.03], [0.24, 0.215, 0.035], [0.46, 0.17, 0.03]], { sides: 8, box: 0.8 }), n, 0, 0, 0.165); put(w, loft([[0.02, 0.2, 0.03], [0.46, 0.18, 0.03]], { sides: 8, box: 0.8 }), m, 0, 0, -0.155); for (const s of [-1, 1]) { put(w, loft([[-0.07, 0.1, 0.1], [0, 0.085, 0.09], [0.04, 0.03, 0.04]], { sides: 7 }), s > 0 ? m : n, s * 0.235, 0.47, 0); put(w, loft([[0, 0.02, 0.17], [0.05, 0.02, 0.17]], { sides: 5, box: 0.8 }), boots, s * 0.12, 0.47, 0); } },
+  };
+  const wear = (code) => { if (code === wearing) return; wearing = code; for (const k in wears) wears[k].visible = false; for (const k of code.split(',')) { if (k === 'felt') continue; if (!make[k]) continue; if (!wears[k]) { wears[k] = new THREE.Group(); torso.add(wears[k]); make[k](wears[k]); } wears[k].visible = true; } };
+  wield('pipe'); if (!folk) wear(',satchel,');
   let walk = 0, low = 0, blk = 0, held = 0;
   return { group: g, hand, glass, kind,
     update(dt, t, v) {
@@ -129,7 +136,7 @@ export function createSurvivor(scene, kind = 'cap', folk = null, look = null) {
       lL.hip.rotation.x = sw - low * 1.35; lR.hip.rotation.x = -sw - low * 0.75; lL.kn.rotation.x = Math.max(0, -s) * 0.8 * mv + low * 1.5; lR.kn.rotation.x = Math.max(0, s) * 0.8 * mv + low * 1.65;
       torso.rotation.x = 0.05 + mv * 0.07 + low * 0.45 + br; torso.rotation.y = s * 0.06 * mv; neck.rotation.x = -br - low * 0.35; neck.rotation.y = Math.sin(t * 0.43 + (hooded ? 0 : 1.7)) * 0.3 * (1 - mv);
       L.sh.rotation.set(hooded ? -0.5 + sw * 0.15 : -sw * 0.8, 0, 0.1); L.el.rotation.set(hooded ? -0.75 : -0.25 - low * 0.5, 0, 0); R.sh.rotation.set(sw * 0.45 - 0.1, 0, -0.1); R.el.rotation.set(-0.5, 0, 0); grip.rotation.set(-0.5, 0, 0);
-      axe.visible = v.weapon === 'axe'; if (folk) { grip.visible = !!v.armed; if (broom) broom.visible = v.pose === 'sweep'; } const q = (a, b, k) => a + (b - a) * k, e = (x) => (x < 0 ? 0 : x > 1 ? 1 : x * x * (3 - 2 * x));
+      wield(ITEMS[v.weapon] && ITEMS[v.weapon].slot === 'hand' ? v.weapon : 'pipe'); if (!folk && v.wear !== undefined) wear(v.wear || ',satchel,'); if (folk) { grip.visible = !!v.armed; if (broom) broom.visible = v.pose === 'sweep'; } const q = (a, b, k) => a + (b - a) * k, e = (x) => (x < 0 ? 0 : x > 1 ? 1 : x * x * (3 - 2 * x));
       // a swing: drawn back, through, and home. v.swing: { t, kind: 'r2l' | 'l2r' | 'over' | 'heavy' }
       if (v.swing) { const T = v.swing.t, back = e(T / 0.07), hit = e((T - 0.05) / 0.13), home = 1 - e((T - 0.26) / 0.24), side = v.swing.kind === 'l2r' ? -1 : 1, over = v.swing.kind === 'over' || v.swing.kind === 'heavy', on = back * home;
         torso.rotation.y += (over ? q(-0.35, 0.3, hit) : side * q(-0.85, 0.8, hit)) * on; torso.rotation.x += (over ? q(-0.18, 0.38, hit) : 0.12 * hit) * on;

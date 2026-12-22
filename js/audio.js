@@ -189,6 +189,11 @@ export function createAudio() {
     }
   };
 
+  // an alarm clock: a dry tick, then a small hard bell hammered for most of a second
+  const spot = (x, z, g) => { const p = ac.createPanner(), q = ac.createGain(); p.panningModel = 'HRTF'; p.rolloffFactor = 0; if (p.positionX) { p.positionX.value = x; p.positionY.value = 0.3; p.positionZ.value = z; } else p.setPosition(x, 0.3, z); q.gain.value = g; q.connect(p); p.connect(out); return q; };
+  A.tick = (x, z, at) => { if (!ac) return; const d = Math.hypot(at.x - x, at.z - z); if (d > 12) return; const o = ac.createOscillator(), g = ac.createGain(), t = ac.currentTime; o.type = 'square'; o.frequency.value = 2600; g.gain.setValueAtTime(0.05, t); g.gain.exponentialRampToValueAtTime(0.0005, t + 0.02); o.connect(g); g.connect(spot(x, z, 1 - d / 12)); o.start(t); o.stop(t + 0.03); };
+  A.ring = (x, z, d) => { if (!ac || d > 60) return; const to = spot(x, z, 0.5 * Math.pow(1 - d / 60, 1.5)), t = ac.currentTime; for (const f of [2093, 2637, 5274]) { const o = ac.createOscillator(), g = ac.createGain(); o.type = 'triangle'; o.frequency.value = f; g.gain.setValueAtTime(0, t); for (let k = 0; k < 22; k++) { g.gain.setValueAtTime(f > 5000 ? 0.12 : 0.3, t + k * 0.042); g.gain.exponentialRampToValueAtTime(0.03, t + k * 0.042 + 0.038); } g.gain.linearRampToValueAtTime(0, t + 1.0); o.connect(g); g.connect(to); o.start(t); o.stop(t + 1.05); } };
+
   // a footstep: a short filtered tap, louder when sprinting
   A.step = (loud) => {
     if (!ac) return;

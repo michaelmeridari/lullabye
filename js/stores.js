@@ -8,16 +8,16 @@ import { blockGeo, loft, paint, mottled, mat, card } from './art.js';
 
 export const STORES = {        // w, h, d in metres; solid: you can't walk through it
   fridge:   { name: 'the fridge',            time: [2.5, 3.5], n: [2, 4], in: { food: 9, supplies: 1 },                w: 0.64, h: 1.35, d: 0.6 },
-  pantry:   { name: 'the pantry shelves',    time: [2.5, 4],   n: [3, 5], in: { food: 7, supplies: 3 },                w: 1.3, h: 1.75, d: 0.36 },
-  rack:     { name: 'the shelving',          time: [3.5, 5],   n: [3, 5], in: { supplies: 9, stones: 1 },              w: 1.6, h: 1.95, d: 0.46 },
-  locker:   { name: 'the lockers',           time: [2.5, 4],   n: [2, 4], in: { supplies: 5, bandage: 3, food: 2 },    w: 0.84, h: 1.8, d: 0.46 },
-  drawers:  { name: 'the drawers',           time: [2, 3],     n: [1, 3], in: { supplies: 6, food: 2, bandage: 2 },    w: 0.55, h: 0.74, d: 0.5 },
+  pantry:   { name: 'the pantry shelves',    time: [2.5, 4],   n: [3, 5], in: { food: 7, supplies: 3, flask: 0.6, knife: 0.4 },                w: 1.3, h: 1.75, d: 0.36 },
+  rack:     { name: 'the shelving',          time: [3.5, 5],   n: [3, 5], in: { supplies: 9, stones: 1, crowbar: 0.8, sledge: 0.5 },              w: 1.6, h: 1.95, d: 0.46 },
+  locker:   { name: 'the lockers',           time: [2.5, 4],   n: [2, 4], in: { supplies: 5, bandage: 3, food: 2, quilt: 0.9, felt: 0.6, knife: 0.4 },    w: 0.84, h: 1.8, d: 0.46 },
+  drawers:  { name: 'the drawers',           time: [2, 3],     n: [1, 3], in: { supplies: 6, food: 2, bandage: 2, knife: 0.8, clock: 1.2 },    w: 0.55, h: 0.74, d: 0.5 },
   medbox:   { name: 'the medicine cabinet',  time: [1.5, 2.5], n: [2, 3], in: { bandage: 8, supplies: 2 },             w: 0.52, h: 0.6, d: 0.2, hung: 1.3 },
-  toolbox:  { name: 'the toolbox',           time: [1.5, 2.5], n: [2, 3], in: { supplies: 1 },                         w: 0.6, h: 0.28, d: 0.3 },
-  suitcase: { name: 'the suitcase',          time: [1.5, 2.5], n: [1, 3], in: { supplies: 4, food: 3, bandage: 3 },    w: 0.72, h: 0.22, d: 0.48 },
-  crate:    { name: 'the army crate',        time: [3, 4.5],   n: [3, 5], in: { supplies: 6, food: 2, bandage: 2 },    w: 1.0, h: 0.46, d: 0.52 },
-  rucksack: { name: 'the rucksack',          time: [2, 3],     n: [2, 4], in: { food: 4, supplies: 2, bandage: 3, stones: 1 }, w: 0.42, h: 0.55, d: 0.34 },
-  boot:     { name: 'the car boot',          time: [2, 3.5],   n: [1, 4], in: { supplies: 5, food: 3, bandage: 2 },    w: 1.24, h: 0.3, d: 0.72, free: true },
+  toolbox:  { name: 'the toolbox',           time: [1.5, 2.5], n: [2, 3], in: { supplies: 8, crowbar: 1.2, knife: 0.4 },                         w: 0.6, h: 0.28, d: 0.3 },
+  suitcase: { name: 'the suitcase',          time: [1.5, 2.5], n: [1, 3], in: { supplies: 4, food: 3, bandage: 3, felt: 0.8, flask: 0.7, clock: 0.9 },    w: 0.72, h: 0.22, d: 0.48 },
+  crate:    { name: 'the army crate',        time: [3, 4.5],   n: [3, 5], in: { supplies: 6, food: 2, bandage: 2, vest: 1, ruck: 0.5 },    w: 1.0, h: 0.46, d: 0.52 },
+  rucksack: { name: 'the rucksack',          time: [2, 3],     n: [2, 4], in: { food: 4, supplies: 2, bandage: 3, stones: 1, ruck: 1, flask: 1 }, w: 0.42, h: 0.55, d: 0.34 },
+  boot:     { name: 'the car boot',          time: [2, 3.5],   n: [1, 4], in: { supplies: 5, food: 3, bandage: 2, crowbar: 0.8, sledge: 0.4, frame: 0.3 },    w: 1.24, h: 0.3, d: 0.72, free: true },
 };
 export function fill(kind, rand) {
   const S = STORES[kind], n = S.n[0] + Math.floor(rand() * (S.n[1] - S.n[0] + 1)), all = Object.entries(S.in), sum = all.reduce((a, [, v]) => a + v, 0);
@@ -26,7 +26,7 @@ export function fill(kind, rand) {
 
 let P = null;                                                                   // shared shapes and paints, made once
 const parts = (M) => P || (P = {
-  tin: loft([[-0.055, 0.045, 0.045], [0.055, 0.045, 0.045]], { sides: 8, box: 1, shade: 0.1 }), jar: loft([[-0.07, 0.045, 0.045], [0.04, 0.045, 0.045], [0.06, 0.03, 0.03], [0.075, 0.034, 0.034]], { sides: 8, box: 1, shade: 0.1 }), loaf: loft([[-0.11, 0.04, 0.035], [-0.08, 0.06, 0.05], [0.08, 0.06, 0.05], [0.11, 0.04, 0.035]], { sides: 7 }),
+  long: loft([[-0.2, 0.014, 0.014], [0.2, 0.014, 0.014]], { sides: 6, box: 1, shade: 0 }), folded: blockGeo(0.24, 0.07, 0.18, 0.5, { ao: 0 }), tin: loft([[-0.055, 0.045, 0.045], [0.055, 0.045, 0.045]], { sides: 8, box: 1, shade: 0.1 }), jar: loft([[-0.07, 0.045, 0.045], [0.04, 0.045, 0.045], [0.06, 0.03, 0.03], [0.075, 0.034, 0.034]], { sides: 8, box: 1, shade: 0.1 }), loaf: loft([[-0.11, 0.04, 0.035], [-0.08, 0.06, 0.05], [0.08, 0.06, 0.05], [0.11, 0.04, 0.035]], { sides: 7 }),
   roll: loft([[-0.04, 0.05, 0.05], [0.04, 0.05, 0.05]], { sides: 8, box: 1, shade: 0 }), box: blockGeo(0.17, 0.11, 0.12, 0.5, { ao: 0 }), coil: (() => { const t = new THREE.TorusGeometry(0.07, 0.022, 5, 10); t.setAttribute('color', new THREE.Float32BufferAttribute(new Array(t.attributes.position.count * 3).fill(1), 3)); return t; })(), cell: blockGeo(0.09, 0.13, 0.07, 0.5, { ao: 0 }), stone: loft([[-0.05, 0.03, 0.03], [-0.02, 0.07, 0.06], [0.03, 0.06, 0.065], [0.05, 0.02, 0.02]], { sides: 6, box: 1 }),
   bread: mat({ color: 0xa87a44, vertexColors: true }), pickle: mat({ color: 0x6a7a3c, vertexColors: true }), beet: mat({ color: 0x6a2434, vertexColors: true }), copper: mat({ color: 0x9a5a34, vertexColors: true }),
   enamel: mat({ map: paint(64, 64, mottled(0xc4c4b4, { seed: 101, amt: 0.12 }), (g) => { for (const [x, y, s] of [[4, 50, 9], [52, 56, 7], [58, 6, 5]]) { g.fillStyle = 'rgba(110,62,34,0.7)'; g.fillRect(x, y, s, s * 0.7); } }), vertexColors: true }),
@@ -71,6 +71,6 @@ export function buildStore(K, kind, x, z, ry = 0, y = 0, tint = null) {
   move(0); const things = [], bare = kind === 'rack' || kind === 'pantry' || kind === 'rucksack'; let k0 = 0, left = 99;
   const see = () => things.forEach((o, i) => { o.visible = i >= things.all - left && (bare || k0 > 0.15); });            // (nothing shows through a shut lid)
   return { kind, x, z, at: { x: x + Math.sin(ry) * (d / 2 + 0.35), z: z + Math.cos(ry) * (d / 2 + 0.35) }, group: g, open(k) { k0 = k; move(k); see(); },
-    stock(items) { items.slice(0, slots.length).forEach((it, i) => { const [m, q] = it === 'food' ? [[Q.tin, M.red], [Q.jar, Q.pickle], [Q.loaf, Q.bread], [Q.jar, Q.beet]][(i * 3 + Math.abs(x | 0)) % 4] : it === 'bandage' ? [Q.roll, M.white] : it === 'stones' ? [Q.stone, M.concrete] : [[Q.box, M.planks], [Q.coil, Q.copper], [Q.cell, M.hazard], [Q.box, M.blue]][(i * 5 + Math.abs(z | 0)) % 4]; const o = new THREE.Mesh(m, q), s = slots[i]; o.position.set(s[0], s[1], s[2]); if (m === Q.coil) o.rotation.x = Math.PI / 2; else if (m === Q.loaf || m === Q.roll) o.rotation.z = Math.PI / 2; else o.rotation.y = i * 1.3; (s.in || g).add(o); things.push(o); }); things.all = items.length; see(); },
+    stock(items) { items.slice(0, slots.length).forEach((it, i) => { const [m, q] = it === 'food' ? [[Q.tin, M.red], [Q.jar, Q.pickle], [Q.loaf, Q.bread], [Q.jar, Q.beet]][(i * 3 + Math.abs(x | 0)) % 4] : it === 'bandage' ? [Q.roll, M.white] : it === 'stones' ? [Q.stone, M.concrete] : ['pipe', 'knife', 'crowbar', 'axe', 'sledge'].includes(it) ? [Q.long, M.rust] : it === 'clock' || it === 'flask' ? [Q.cell, it === 'clock' ? M.red : M.green] : it !== 'supplies' ? [Q.folded, it === 'vest' || it === 'ruck' ? Q.canvas : M.cloth] : [[Q.box, M.planks], [Q.coil, Q.copper], [Q.cell, M.hazard], [Q.box, M.blue]][(i * 5 + Math.abs(z | 0)) % 4]; const o = new THREE.Mesh(m, q), s = slots[i]; o.position.set(s[0], s[1], s[2]); if (m === Q.coil) o.rotation.x = Math.PI / 2; else if (m === Q.loaf || m === Q.roll || m === Q.long) o.rotation.z = Math.PI / 2; else o.rotation.y = i * 1.3; (s.in || g).add(o); things.push(o); }); things.all = items.length; see(); },
     show(n) { left = n; see(); } };
 }

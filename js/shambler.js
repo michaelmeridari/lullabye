@@ -180,7 +180,7 @@ export function stepShambler(S, dt, players, noises, opts = {}) {
 // how: { zone: 'head' | 'body', glance: true } (no how = a clean blow to the head, full damage)
 export function hitShambler(S, dmg, heavy, by, fromX, fromZ, collide, how = {}) {
   if (S.mode === 'dead') return [];
-  const rand = Math.random, out = [{ k: 'groan', by }];
+  const rand = Math.random, out = how.quiet ? [] : [{ k: 'groan', by }];     // (a knife from behind: not a sound)
   const head = how.zone !== 'body', glance = !!how.glance;
   S.target = S.target || { id: by, x: S.x, z: S.z }; S.seenAt = S.clock;
   const kill = () => {

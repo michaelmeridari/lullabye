@@ -66,12 +66,24 @@ button:focus-visible,input:focus-visible{outline:2px solid #e4e6df;outline-offse
   #dress .dot { width: 28px; height: 28px; min-height: 0; padding: 0; border-radius: 50%; border: 1px solid #0006; } #dress .dot.on { outline: 2px solid #e4e6df; outline-offset: 2px; }
   #dress .chip { min-height: 30px; padding: 0 10px; font-size: 13px; opacity: .65; } #dress .chip.on { opacity: 1; outline: 1px solid #e4e6df; }
   @media (max-width: 620px) { #dress { flex-direction: column; align-items: center; } #dress canvas { width: 154px; height: 224px; } }
+  #pack { position: fixed; inset: 0; display: none; place-items: center; background: linear-gradient(90deg, rgba(8,9,8,.35), rgba(8,9,8,.6)); user-select: none; touch-action: none; --c: 46px; }
+  #pack.on { display: grid; }
+  #pack .pk { display: flex; gap: 22px; align-items: flex-start; background: rgba(20,21,18,.94); border: 1px solid #3a3d3a; border-radius: 8px; padding: 16px 18px; max-width: 98vw; }
+  #pack h2 { margin: 0 0 10px; font: 600 14px system-ui, sans-serif; color: #c9ccc4; display: flex; justify-content: space-between; align-items: center; min-height: 28px; } #pack .tidy { min-height: 28px; padding: 0 12px; font-size: 13px; }
+  #pack .side { width: 132px; } #pack .slot { position: relative; height: 84px; margin-bottom: 8px; background: #1a1b17; border: 1px solid #34362f; border-radius: 5px; display: grid; place-items: center; padding-top: 16px; box-sizing: border-box; } #pack .sl { position: absolute; left: 7px; top: 3px; font-size: 11px; color: #8c9088; }
+  #pack .none { color: #6c7068; font-size: 13px; } #pack .sum { font-size: 12px; color: #9a9e94; line-height: 1.5; }
+  #pack .grid { position: relative; background-color: #1a1b17; background-image: linear-gradient(#34362f 1px, transparent 1px), linear-gradient(90deg, #34362f 1px, transparent 1px); background-size: var(--c) var(--c); border: 1px solid #4a4c44; border-left-width: 0; border-top-width: 0; }
+  #pack .it { background-size: 100% 100%; image-rendering: pixelated; } #pack .grid .it { position: absolute; cursor: grab; filter: drop-shadow(0 1px 1px #000); } #pack .grid .it:hover { filter: brightness(1.25) drop-shadow(0 1px 1px #000); } #pack .held { position: fixed; pointer-events: none; z-index: 3; opacity: .92; filter: drop-shadow(0 6px 6px #000a); }
+  #pack .can { position: absolute; width: var(--c); height: var(--c); background: rgba(120,160,110,.35); pointer-events: none; } #pack .can.bad { background: rgba(170,60,50,.35); }
+  #pack .tip { margin: 10px 0 0; font-size: 13px; line-height: 1.45; color: #a9ada4; height: 5.8em; overflow-y: auto; width: calc(var(--c) * 7); max-width: 86vw; }
+  #pack .reach { width: 218px; } #pack .row { display: flex; gap: 5px; } #pack .row button:first-child { flex: 1; min-width: 0; } #pack .list .wear { flex: none; padding: 2px 10px; } #pack .list { display: grid; gap: 5px; max-height: 50vh; overflow-y: auto; } #pack .list button { margin: 0; min-height: 44px; padding: 2px 8px; font-size: 13px; display: flex; gap: 9px; align-items: center; text-align: left; } #pack .list .no { opacity: .5; } #pack .pic { width: 40px; flex: none; display: grid; place-items: center; }
+  @media (max-width: 720px) { #pack .pk { flex-wrap: wrap; justify-content: center; } #pack .side { width: 100%; } #pack .slots { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; } #pack .sum { grid-column: 1 / -1; } }
 </style>
 </head>
 <body>
 <canvas id="view"></canvas>
 <div id="vig"></div><div id="insane"></div><div id="hurt"></div><div id="cross"></div><div id="loot"></div><div id="guard"></div>
-<div id="msg"></div><div id="prompt"></div><div id="debug"></div><div id="checks"><h2>Co-op checklist</h2><ul id="checkList"></ul><p>L to close · click to tick</p></div><div id="stats"></div>
+<div id="msg"></div><div id="prompt"></div><div id="pack"></div><div id="debug"></div><div id="checks"><h2>Co-op checklist</h2><ul id="checkList"></ul><p>L to close · click to tick</p></div><div id="stats"></div>
 <div id="title" class="screen"><div class="card">
   <h1>Lulla<span>bye</span></h1>
   <p>Headphones on: the song tells you where she is.</p>
@@ -85,7 +97,7 @@ button:focus-visible,input:focus-visible{outline:2px solid #e4e6df;outline-offse
     <label><input type="checkbox" id="m-lullaby" checked> The Lullaby</label>
     <label><input type="checkbox" id="m-shambler" checked> Shamblers</label>
   </fieldset>
-  <div class="keys">W A S D walk · Shift sprint (loud) · C crouch (quiet) · G throw a stone · F use (hold to search; the shelter hatch) · T take from a store or the stash · B bandage · X lantern or torch · hold R mend a gate (supplies) · Q / E peek<br>Left click attack (hold: heavy) · right click block · Space jump · hold V zoom<br>N noise rings · Tab stats · L co-op checklist</div>
+  <div class="keys">W A S D walk · Shift sprint (loud) · C crouch (quiet) · G throw a stone · F use (hold to search; the shelter hatch) · T take from a store or the stash · B bandage · Tab your pack · V swap weapon · X lantern or torch · hold R mend a gate (supplies) · Q / E peek<br>Left click attack (hold: heavy) · right click block · Space jump · hold V zoom<br>N noise rings · Tab stats · L co-op checklist</div>
 </div></div>
 <div id="menu" class="screen gone"><div class="card">
   <h1 style="font-size:40px">Lulla<span>bye</span></h1>
@@ -103,7 +115,7 @@ button:focus-visible,input:focus-visible{outline:2px solid #e4e6df;outline-offse
     <label>Mouse <input type="range" id="sens" min="0.4" max="2.5" step="0.05" value="1"></label>
     <label>Volume <input type="range" id="volume" min="0" max="1" step="0.05" value="1"></label>
   </div>
-  <div class="keys">W A S D walk · Shift sprint (loud) · C crouch (quiet) · G throw a stone · F use (hold to search; the shelter hatch) · T take from a store or the stash · B bandage · X lantern or torch · hold R mend a gate (supplies) · Q / E peek<br>Left click attack (hold: heavy) · right click block · Space jump · hold V zoom<br>N noise rings · Tab stats · L co-op checklist · Esc this menu</div>
+  <div class="keys">W A S D walk · Shift sprint (loud) · C crouch (quiet) · G throw a stone · F use (hold to search; the shelter hatch) · T take from a store or the stash · B bandage · Tab your pack · V swap weapon · X lantern or torch · hold R mend a gate (supplies) · Q / E peek<br>Left click attack (hold: heavy) · right click block · Space jump · hold V zoom<br>N noise rings · Tab stats · L co-op checklist · Esc this menu</div>
   <p class="note">The world doesn't stop while you're here.</p>
 </div></div>
 <div id="dead" class="screen"><div class="card">
