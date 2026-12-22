@@ -56,10 +56,11 @@ export function createForester(scene, groundY, clear = () => true) {
       if (taking >= 0) { taking += dt; reach += (1 - reach) * Math.min(1, dt * 9); root.rotation.y = Math.atan2(from.x - root.position.x, from.z - root.position.z); }
       else {
         reach += ((s ? Math.max(0, s.m - 0.7) : 0) - reach) * Math.min(1, dt * 3);
-        if (!s || s.m < 0.3) { root.visible = false; wait = 0; return null; }
+        if (s && s.at) { root.position.set(s.at[0], groundY(s.at[0], s.at[1]), s.at[1]); root.visible = true; }      // (just standing there, to be looked at)
+        else if (!s || s.m < 0.3) { root.visible = false; wait = 0; return null; }
         // it never moves while you're looking, not until the end. You look back and it's nearer
-        const dx = root.position.x - s.x, dz = root.position.z - s.z, d = Math.hypot(dx, dz) || 1, seen = root.visible && (-Math.sin(s.yaw) * dx - Math.cos(s.yaw) * dz) / d > 0.6, want = 21 - 17 * Math.min(1, (s.m - 0.3) / 0.65);
-        wait -= dt; if (wait <= 0 && (!root.visible || (!seen || s.m > 0.85) && Math.abs(d - want) > 1.6)) { wait = 1.1; seed++; let x, z; for (let i = 0; i < 9; i++) { const a = Math.sin(seed * 12.9 + i * 2.3) * (0.4 + i * 0.07); x = s.x + s.out * Math.cos(a) * want; z = s.z + Math.sin(a) * want; if (clear(s.x, s.z, x, z)) break; } root.position.set(x, groundY(x, z), z); root.visible = true; moved = 'step'; }
+        if (!s.at) { const dx = root.position.x - s.x, dz = root.position.z - s.z, d = Math.hypot(dx, dz) || 1, seen = root.visible && (-Math.sin(s.yaw) * dx - Math.cos(s.yaw) * dz) / d > 0.6, want = 21 - 17 * Math.min(1, (s.m - 0.3) / 0.65);
+        wait -= dt; if (wait <= 0 && (!root.visible || (!seen || s.m > 0.85) && Math.abs(d - want) > 1.6)) { wait = 1.1; seed++; let x, z; for (let i = 0; i < 9; i++) { const a = Math.sin(seed * 12.9 + i * 2.3) * (0.4 + i * 0.07); x = s.x + s.out * Math.cos(a) * want; z = s.z + Math.sin(a) * want; if (clear(s.x, s.z, x, z)) break; } root.position.set(x, groundY(x, z), z); root.visible = true; moved = 'step'; } }
         root.rotation.y = Math.atan2(s.x - root.position.x, s.z - root.position.z);
       }
       top.rotation.set(0.08 + reach * 0.42, 0, Math.sin(t * 0.7) * 0.02); head.rotation.set(-reach * 0.1, 0, 0.16 + Math.sin(t * 0.43) * 0.05);

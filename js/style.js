@@ -7,6 +7,7 @@ import { createSurvivor, dressWorker } from './people.js';
 import { createShamblerModel } from './shambler-model.js';
 import { createLullaby } from './lullaby-art.js';
 import { ps1 } from './art.js';
+import { createForester } from './forester.js';
 
 const $ = (id) => document.getElementById(id), canvas = $('c');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: false }); renderer.setPixelRatio(1);
@@ -150,6 +151,22 @@ function act(dt) {
   lull.update(dt, clock.elapsedTime, { x: her.x, y: groundY(her.x, her.z), z: her.z, face: to, mode, speed, dist: d, look }); herShadow.position.set(her.x, groundY(her.x, her.z) + 0.045, her.z);
   if (lull.attack) { lull.group.updateMatrixWorld(true); lull.faceWorld(v3); const l = lull.attack.lift || 0, y = groundY(me.x, me.z) + 1.6 + l * 0.72, k = Math.min(1, dt * 7); me.low = -l * 0.72; let a = Math.atan2(-(v3.x - me.x), -(v3.z - me.z)) - me.yaw; a = Math.atan2(Math.sin(a), Math.cos(a)); me.yaw += a * k; me.pitch += (Math.atan2(v3.y - y, Math.hypot(v3.x - me.x, v3.z - me.z)) - me.pitch) * k; }
 }
+// The Forester: the game's own (js/forester.js), standing off the road
+const forester = createForester(scene, groundY), WOOD = [-3.3, -31.8], him = { mood: 'stand', t: 0 }, WOODS = {
+  stand: ['Standing', 'Off the road, among the trees. It was there all along.'], follow: ['Following', 'It only moves when you aren\'t looking. Turn away for a moment, then look back.'],
+  face: ['His face', 'Old birch bark, split and hollow.'], take: ['Takes you', 'You didn\'t go back to the road.'],
+};
+const atWoods = () => VIEWS[vi].name === 'The Forester', lineUp = () => { const { name, ...v } = VIEWS[vi]; Object.assign(me, { low: 0 }, v); };
+function setWoods(m) { him.mood = m; him.t = 0; forester.done(); for (const k in WOODS) $('w-' + k).classList.toggle('on', k === m); if (!atWoods()) return; lineUp(); $('look').textContent = WOODS[m][1]; if (m === 'follow') { me.yaw = 1.5; me.pitch = 0.12; } if (m === 'face' || m === 'take') forester.take(me.x, me.z, -1); }
+for (const k in WOODS) { const b = document.createElement('button'); b.id = 'w-' + k; b.textContent = WOODS[k][0]; b.addEventListener('click', () => setWoods(k)); $('woods').append(b); }
+function actWoods(dt, t) {
+  if (!atWoods()) { forester.root.visible = false; return; } him.t += dt;
+  if (forester.taking >= 0) {                                    // up you go, and it looks at you
+    forester.update(dt, t, null); const k = forester.taking; me.low = -Math.min(1.7, Math.max(0, k - 0.35) * 2.6); forester.face(v3); const y = groundY(me.x, me.z) + 1.6 - me.low, q = Math.min(1, dt * 9); let a = Math.atan2(-(v3.x - me.x), -(v3.z - me.z)) - me.yaw; a = Math.atan2(Math.sin(a), Math.cos(a)); me.yaw += a * q; me.pitch += (Math.atan2(v3.y - y, Math.hypot(v3.x - me.x, v3.z - me.z)) - me.pitch) * q;
+    $('dark').style.opacity = him.mood === 'take' ? clamp((k - 1.6) / 0.35) : 0; if (him.mood === 'take' && k > 2.9) { $('dark').style.opacity = 0; setWoods('stand'); } return;
+  }
+  $('dark').style.opacity = 0; forester.update(dt, t, him.mood === 'follow' ? { x: me.x, z: me.z, yaw: me.yaw, out: -1, m: Math.min(0.84, 0.36 + him.t * 0.03) } : { x: me.x, z: me.z, yaw: me.yaw, m: 0.4, at: WOOD });
+}
 // who is where: a place, a facing, and for some a stretch they walk up and down
 const cast = [
   { p: hooded, x: 1.15, z: -7.6, face: Math.PI + 0.12 }, { p: capped, x: 2.35, z: -7.9, face: Math.PI + 0.38 },
@@ -205,10 +222,10 @@ addEventListener('resize', resize);
 // ---------- looking and walking ----------
 const PI = Math.PI, VIEWS = [
   { name: 'The gate', x: 0.3, z: -13.6, yaw: PI, pitch: 0.12 }, { name: 'The survivors', x: 1.75, z: -9.8, yaw: PI, pitch: -0.08, low: 0.25 }, { name: 'The workers', x: -1.55, z: -10.1, yaw: PI, pitch: 0.06, low: 0.45 },
-  { name: 'The Lullaby', x: 0.35, z: -14.9, yaw: 0.06, pitch: 0.08 }, { name: 'The road out', x: 0.4, z: -13, yaw: 0.04, pitch: 0.02 }, { name: 'The bus in the birches', x: -6.8, z: -33.5, yaw: 2.35, pitch: 0.03 }, { name: 'Into the works', x: FACT.x - 0.1, z: -26.6, yaw: 0, pitch: 0.02 }, { name: 'The machine hall', x: FACT.x - 0.2, z: -44.6, yaw: -0.3, pitch: 0.05 }, { name: 'Inside the wall', x: 4, z: 3.2, yaw: 2.75, pitch: 0.3 },
+  { name: 'The Lullaby', x: 0.35, z: -14.9, yaw: 0.06, pitch: 0.08 }, { name: 'The Forester', x: 0.2, z: -26.4, yaw: 0.6, pitch: 0.2 }, { name: 'The road out', x: 0.4, z: -13, yaw: 0.04, pitch: 0.02 }, { name: 'The bus in the birches', x: -6.8, z: -33.5, yaw: 2.35, pitch: 0.03 }, { name: 'Into the works', x: FACT.x - 0.1, z: -26.6, yaw: 0, pitch: 0.02 }, { name: 'The machine hall', x: FACT.x - 0.2, z: -44.6, yaw: -0.3, pitch: 0.05 }, { name: 'Inside the wall', x: 4, z: 3.2, yaw: 2.75, pitch: 0.3 },
 ];
 let vi = 0; const me = { x: 0, z: 0, yaw: 0, pitch: 0 };
-const go = (i) => { vi = (i + VIEWS.length) % VIEWS.length; const { name, ...v } = VIEWS[vi]; Object.assign(me, { low: 0 }, v); const on = name === 'The Lullaby'; her.home = on ? ROAD : GATE; her.x = her.home[0]; her.z = her.home[1]; $('moods').classList.toggle('gone', !on); $('look').textContent = LOOKS[look].name; setMood('rock'); $('view').textContent = name; };
+const go = (i) => { vi = (i + VIEWS.length) % VIEWS.length; const { name, ...v } = VIEWS[vi]; Object.assign(me, { low: 0 }, v); const on = name === 'The Lullaby'; her.home = on ? ROAD : GATE; her.x = her.home[0]; her.z = her.home[1]; $('moods').classList.toggle('gone', !on); $('woods').classList.toggle('gone', name !== 'The Forester'); $('look').textContent = LOOKS[look].name; setMood('rock'); setWoods('stand'); $('view').textContent = name; $('dark').style.opacity = 0; };
 const keys = new Set();
 addEventListener('keydown', (e) => { const k = e.key.toLowerCase(); keys.add(k); if (LOOKS[k]) setLook(+k); if (k === 't') dayPass(); if (k === 'v') go(vi + 1); if (k === 'g' && VIEWS[vi].name !== 'The Lullaby') go(VIEWS.findIndex((q) => q.name === 'The Lullaby')); else if (k === 'g') { const q = Object.keys(MOODS); setMood(q[(q.indexOf(her.mood) + 1) % q.length]); } if (k === 'h') $('hud').classList.toggle('gone'); });
 addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase())); addEventListener('blur', () => keys.clear());
@@ -231,12 +248,13 @@ function frame() {
     if (c.walk) { speed = 0.55; c.at += c.dir * speed * dt; if (c.at > c.walk) c.dir = -1; if (c.at < 0) c.dir = 1; z += c.at; face = c.dir > 0 ? 0 : PI; }
     const y = c.x > 10 ? 0.05 : groundY(c.x, z); c.p.update(dt, t, { x: c.x, y, z, face, speed, mode: c.pose || (c.walk ? 'chase' : 'idle'), t: 0, hitT: 0, hp: 55 }); c.s.position.z = z;
   }
-  act(dt);
+  act(dt); actWoods(dt, t);
   const fl = Math.sin(t * 23) > 0.72 || Math.sin(t * 3.1) > 0.93 ? 0.2 : 1, fire = 0.93 + Math.sin(t * 9) * 0.04 + Math.sin(t * 23) * 0.03;
   hallL.intensity = cur.hall * fl; for (const l of lamps) l.b.material.color.setScalar(0.25 + 0.65 * fl); roofL.intensity = cur.roof; gateL.intensity = cur.gate; lanternL.intensity = cur.lantern * fire;
   hooded.hand.updateWorldMatrix(true, false); v3.set(0, -0.2, 0.08).applyMatrix4(hooded.hand.matrixWorld); lanternL.position.set(v3.x, v3.y, v3.z - 0.18);
   mists.forEach((m, i) => { m.position.x += dt * (0.18 + i % 3 * 0.1); if (m.position.x > 28) m.position.x = -28; m.rotation.y = me.yaw; });
   renderer.setRenderTarget(target); renderer.render(scene, camera); renderer.setRenderTarget(null); renderer.render(postScene, postCam); requestAnimationFrame(frame);
 }
-resize(); setLook(1, true); go(0); frame();
-if (new URLSearchParams(location.search).has('debug')) window.__st = { info: renderer.info, setMood, lull, her, setLook: (k) => setLook(k, true), go, me, cast, dayPass };
+resize(); setLook(1, true); go(VIEWS.findIndex((q) => q.name === 'The Forester'));      // (the newest arrival first)
+ frame();
+if (new URLSearchParams(location.search).has('debug')) window.__st = { setWoods, forester, info: renderer.info, setMood, lull, her, setLook: (k) => setLook(k, true), go, me, cast, dayPass };
