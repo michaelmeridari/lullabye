@@ -122,5 +122,30 @@
   "ly-wail": {
     "prompt": "A banshee's ear-splitting wail: one ghostly woman's scream of grief and rage, starts instantly at full force, extremely high and piercing, wavering, layered with an inhuman shriek, dying away at the end, horror, no music, no words.",
     "seconds": 3.5
+  },
+  "hum-m": {
+    "prompt": "A man absent-mindedly humming a slow sad lullaby to himself, mouth closed, quiet, shaky and distracted, very close to the microphone, nervous little breaths between phrases, dry room, solo low deep male voice only, no words, no music, no instruments.",
+    "seconds": 7,
+    "takes": 3
+  },
+  "hum-f": {
+    "prompt": "A young woman absent-mindedly humming a slow sad lullaby to herself, mouth closed, quiet, shaky and distracted, very close to the microphone, nervous little breaths between phrases, dry room, solo soft female voice only, no words, no music, no instruments.",
+    "seconds": 7,
+    "takes": 3
+  },
+  "wood-creak": {
+    "prompt": "A huge old tree slowly bending in a silent forest, deep long wooden creak and groan, twigs cracking, ominous, close, no wind, no birds, no music.",
+    "seconds": 3.5,
+    "takes": 3
+  },
+  "wood-step": {
+    "prompt": "One single heavy slow footstep of something enormous in a quiet forest, branches and roots snapping under it, deep thud, no voices, no music.",
+    "seconds": 1.5,
+    "takes": 4
+  },
+  "wood-take": {
+    "prompt": "A giant creature made of branches suddenly snatches someone: explosive rush of cracking branches and leaves, a deep wooden groan, a violent snap, then sudden silence, horror, no music.",
+    "seconds": 3.5,
+    "takes": 2
   }
 }
