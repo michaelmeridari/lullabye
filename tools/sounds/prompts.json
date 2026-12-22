@@ -114,5 +114,9 @@
     "music": true,
     "vocals": true,
     "takes": 1
+  },
+  "ly-scream-f": {
+    "prompt": "A woman's sudden terrified scream, raw and desperate, close to the microphone, cut off abruptly at the end, horror, no music.",
+    "seconds": 1.6
   }
 }
